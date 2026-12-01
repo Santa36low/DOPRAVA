@@ -184,7 +184,10 @@ class CzechVignetteCheckActivity : Activity() {
                 handler.removeCallbacks(pollRunnable)
                 handler.postDelayed(pollRunnable, 1500L)
             } else {
-                showResult("UNKNOWN", "Nepodařilo se bezpečně předvyplnit formulář nebo rozpoznat tlačítko kontroly. Kontrolu můžeš dokončit ručně na stránce.")
+                statusView.text = "Formulář se nepodařilo automaticky vyplnit. Vyplň jej prosím ručně; výsledek pro zadanou SPZ se pokusím rozpoznat.";
+                pollingStartedAt = System.currentTimeMillis();
+                handler.removeCallbacks(pollRunnable);
+                handler.postDelayed(pollRunnable, 1000L);
             }
         }
     }
