@@ -13,6 +13,25 @@ import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 
+private val registrationCountries = listOf(
+    "CZ" to "Česká republika",
+    "SK" to "Slovensko",
+    "AT" to "Rakousko",
+    "HU" to "Maďarsko",
+    "SI" to "Slovinsko",
+    "RO" to "Rumunsko",
+    "BG" to "Bulharsko",
+    "CH" to "Švýcarsko",
+    "DE" to "Německo",
+    "PL" to "Polsko",
+    "IT" to "Itálie",
+    "FR" to "Francie",
+    "HR" to "Chorvatsko"
+)
+
+private fun registrationCountryName(code: String): String =
+    registrationCountries.firstOrNull { it.first == code }?.second ?: code
+
 private data class DriverVehicle(
     val id: String,
     val kind: String,
