@@ -105,6 +105,11 @@ class Database(context: Context) : SQLiteOpenHelper(context, "doprava.db", null,
         writableDatabase.update("activities", v, "id=?", arrayOf(id.toString()))
     }
 
+    fun activity(id: Long): ActivityRecord? = readableDatabase.rawQuery(
+        "SELECT id,type,start_time,end_time,note,start_lat,start_lon,end_lat,end_lon,start_place,end_place,company FROM activities WHERE id=?",
+        arrayOf(id.toString())
+    ).use { if (!it.moveToFirst()) null else readActivity(it) }
+
     fun history(): List<ActivityRecord> = readableDatabase.rawQuery(
         "SELECT id,type,start_time,end_time,note,start_lat,start_lon,end_lat,end_lon,start_place,end_place,company FROM activities ORDER BY id DESC LIMIT 100", null
     ).use { c -> buildList { while (c.moveToNext()) add(readActivity(c)) } }
@@ -164,6 +169,14 @@ class Database(context: Context) : SQLiteOpenHelper(context, "doprava.db", null,
         }
 
     data class PauseRecord(val id: Long, val activityId: Long, val start: Long, val end: Long?)
+
+    fun pausesForActivity(activityId: Long): List<PauseRecord> =
+        readableDatabase.rawQuery(
+            "SELECT id,activity_id,start_time,end_time FROM pauses WHERE activity_id=? ORDER BY start_time",
+            arrayOf(activityId.toString())
+        ).use { c -> buildList {
+            while (c.moveToNext()) add(PauseRecord(c.getLong(0), c.getLong(1), c.getLong(2), if (c.isNull(3)) null else c.getLong(3)))
+        } }
 
     fun pausesForDay(dayStart: Long, dayEnd: Long): List<PauseRecord> =
         readableDatabase.rawQuery(
