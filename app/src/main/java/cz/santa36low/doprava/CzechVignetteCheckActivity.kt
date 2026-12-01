@@ -25,6 +25,7 @@ class CzechVignetteCheckActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var pollingStartedAt = 0L
     private var finished = false
+    private var formSubmitted = false
     private val plate by lazy { intent.getStringExtra(EXTRA_PLATE).orEmpty().trim() }
     private val registrationCountry by lazy { intent.getStringExtra(EXTRA_COUNTRY) ?: "CZ" }
 
@@ -120,11 +121,22 @@ class CzechVignetteCheckActivity : Activity() {
     }
 
     private fun injectPrefillAndCheck() {
-        if (plate.isBlank() || finished) return
-        val names = listOf(
+        if (plate.isBlank() || finished || formSubmitted) return
+        val aliases = when (registrationCountry.uppercase(Locale.ROOT)) {
+            "CZ" -> listOf("Czech Republic", "Czechia", "Česká republika", "Česko")
+            "SK" -> listOf("Slovakia", "Slovensko")
+            "AT" -> listOf("Austria", "Rakousko", "Österreich")
+            "HU" -> listOf("Hungary", "Maďarsko", "Magyarország")
+            "SI" -> listOf("Slovenia", "Slovinsko", "Slovenija")
+            "RO" -> listOf("Romania", "Rumunsko", "România")
+            "BG" -> listOf("Bulgaria", "Bulharsko", "България")
+            "CH" -> listOf("Switzerland", "Švýcarsko", "Schweiz", "Suisse")
+            else -> emptyList()
+        }
+        val names = (aliases + listOf(
             Locale("en", registrationCountry).displayCountry,
             Locale("cs", registrationCountry).displayCountry
-        ).filter { it.isNotBlank() }.distinct()
+        )).filter { it.isNotBlank() }.distinct()
         val safePlate = JSONObject.quote(plate)
         val safeCountry = JSONObject.quote(registrationCountry)
         val safeNames = JSONArray(names).toString()
@@ -166,6 +178,7 @@ class CzechVignetteCheckActivity : Activity() {
         webView.evaluateJavascript(script) { raw ->
             if (finished) return@evaluateJavascript
             if (raw == "true") {
+                formSubmitted = true
                 statusView.text = "Kontrola odeslána na oficiální portál. Čekám na potvrzený výsledek…"
                 pollingStartedAt = System.currentTimeMillis()
                 handler.removeCallbacks(pollRunnable)
