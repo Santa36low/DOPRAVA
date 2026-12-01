@@ -99,7 +99,7 @@ class CzechVignetteCheckActivity : Activity() {
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val uri = request?.url ?: return true
-                    return uri.host?.endsWith("edalnice.gov.cz") != true
+                    return !(uri.host == "edalnice.gov.cz" || uri.host?.endsWith(".edalnice.gov.cz") == true)
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
