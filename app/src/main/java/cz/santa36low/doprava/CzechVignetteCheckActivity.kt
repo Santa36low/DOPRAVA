@@ -104,7 +104,7 @@ class CzechVignetteCheckActivity : Activity() {
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    if (url?.let { Uri.parse(it).host?.endsWith("edalnice.gov.cz") } != true) {
+                    if (url?.let { val host = Uri.parse(it).host; host == "edalnice.gov.cz" || host?.endsWith(".edalnice.gov.cz") == true } != true) {
                         showResult("UNKNOWN", "Nepodařilo se bezpečně ověřit doménu oficiálního portálu.")
                     } else {
                         injectPrefillAndCheck()
