@@ -455,41 +455,28 @@ class MainActivity : ComponentActivity() {
                 return
             }
             if (active != null) {
-                backupMessage = "Před synchronizací ukonči probíhající činnost. Stažená databáze nahradí místní data."
+                backupMessage = "Před synchronizací ukonči probíhající činnost."
                 return
             }
             if (cloudBusy) return
             cloudBusy = true
-            backupMessage = "Stahuji zálohu z Firebase a ověřuji databázi…"
+            backupMessage = "Stahuji zálohu z Firebase. Místní data zůstanou zachována…"
             Thread {
-                var closed = false
                 var message = ""
                 try {
-                    val temp = File(cacheDir, "doprava-cloud-restore.db")
+                    val temp = File(cacheDir, "doprava-cloud-merge.db")
                     CloudDatabaseBackup.downloadToFile(temp, userId)
-                    db.close()
-                    closed = true
-                    stopService(Intent(this@MainActivity, RouteTrackingService::class.java))
-                    val databaseFile = getDatabasePath("doprava.db")
-                    File(databaseFile.path + "-wal").delete()
-                    File(databaseFile.path + "-shm").delete()
-                    File(databaseFile.path + "-journal").delete()
-                    temp.copyTo(databaseFile, overwrite = true)
+                    db.mergeFromFile(temp)
                     temp.delete()
-                    message = "Synchronizace dokončena. Místní databáze byla obnovena z Firebase."
+                    message = "Synchronizace dokončena. Online data byla sloučena s místními daty; offline záznamy zůstaly zachovány."
                 } catch (e: Exception) {
                     message = "Synchronizaci se nepodařilo dokončit: ${e.cause?.localizedMessage ?: e.localizedMessage ?: "chyba"}"
                 } finally {
-                    if (closed) {
-                        runOnUiThread {
-                            db = Database(this@MainActivity)
-                            cloudBusy = false
-                            refresh()
-                            backupMessage = message
-                            page = 1
-                        }
-                    } else {
-                        runOnUiThread { cloudBusy = false; backupMessage = message }
+                    runOnUiThread {
+                        cloudBusy = false
+                        refresh()
+                        backupMessage = message
+                        page = 1
                     }
                 }
             }.start()
