@@ -172,9 +172,15 @@ fun TollManagerScreen(userId: String?, navy: Color, blue: Color) {
                                             "var s=Array.from(document.querySelectorAll('select'));var q=s.find(function(e){return Array.from(e.options).some(function(o){return n(o.text+' '+o.value).indexOf(n(c))>=0})});" +
                                             "if(q){var o=Array.from(q.options).find(function(t){return n(t.text+' '+t.value).indexOf(n(c))>=0});if(o){q.value=o.value;q.dispatchEvent(new Event('change',{bubbles:true}))}}" +
                                             "var b=Array.from(document.querySelectorAll('button,input[type=submit]')).find(function(e){return /check|verify|search|start/i.test(e.innerText||e.value||'')});" +
-                                            "if(x&&b){setTimeout(function(){b.click()},600)}else{document.title='DOPRAVA_NO_ACCESS'}" +
+                                            "if(x&&b){setTimeout(function(){b.click()},600);return 'SUBMITTED'}else{return 'NO_ACCESS'}" +
                                             "})()"
-                                        view.evaluateJavascript(script, null)
+                                        view.evaluateJavascript(script) { result ->
+                                            if (result == "\"NO_ACCESS\"") {
+                                                checkStatus = "Nemáme přístup k automatické kontrole. Je potřeba ověřit ručně."
+                                            } else if (result == "\"SUBMITTED\"") {
+                                                checkStatus = "Kontrola byla odeslána. Výsledek sleduj na stránce; pokud se nezobrazí jednoznačný výsledek, ověř ručně."
+                                            }
+                                        }
                                     }
                                     override fun onReceivedError(view: WebView, request: android.webkit.WebResourceRequest, error: android.webkit.WebResourceError) {
                                         if (request.isForMainFrame) checkStatus = "Nemáme přístup k automatické kontrole. Je potřeba ověřit ručně."
