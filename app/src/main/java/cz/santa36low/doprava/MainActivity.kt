@@ -933,7 +933,24 @@ class MainActivity : ComponentActivity() {
                         VehicleManagerScreen(userId = currentUser?.uid, navy = navy, blue = blue)
                     } else if (page == 3) {
                         Text("Záloha", style = MaterialTheme.typography.titleLarge, color = navy)
-                        Text("Záloha databáze do souboru v telefonu. Soubor můžeš bezpečně uložit mimo telefon a později z něj obnovit všechna data.")
+                        Text("Online data jsou oddělená podle přihlášeného řidiče. Uložit online odešle místní databázi do Firebase. Synchronizace online stáhne poslední online zálohu a nahradí jí místní databázi.")
+                        Button(
+                            onClick = { uploadCloudBackup() },
+                            enabled = !cloudBusy && active == null && currentUser != null,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = blue)
+                        ) { Text(if (cloudBusy) "Pracuji…" else "Uložit online") }
+                        OutlinedButton(
+                            onClick = { downloadCloudBackup() },
+                            enabled = !cloudBusy && active == null && currentUser != null,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Synchronizace online") }
+                        if (currentUser == null) Text("Pro online ukládání a synchronizaci se nejdříve přihlas.", color = Color(0xFF9A5B00))
+                        if (active != null) Text("Před online uložením nebo synchronizací ukonči probíhající činnost.", color = Color(0xFF9A5B00))
+                        if (backupMessage.isNotBlank()) Text(backupMessage, color = navy)
+                        HorizontalDivider()
+                        Text("Lokální záloha", style = MaterialTheme.typography.titleMedium, color = navy)
+                        Text("Soubor můžeš uložit mimo telefon a později z něj obnovit všechna data.")
                         Button(
                             onClick = { exportBackupLauncher.launch("Doprava-zaloha.db") },
                             enabled = !cloudBusy && active == null,
@@ -945,8 +962,6 @@ class MainActivity : ComponentActivity() {
                             enabled = !cloudBusy && active == null,
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Obnovit ze souboru") }
-                        if (active != null) Text("Před vytvořením nebo obnovením zálohy ukonči probíhající činnost.", color = Color(0xFF9A5B00))
-                        if (backupMessage.isNotBlank()) Text(backupMessage, color = navy)
                     } else if (page == 0) {
                         (activities + listOf("Pauza" to Icons.Filled.Coffee)).chunked(2).forEach { pair ->
                             Row(
