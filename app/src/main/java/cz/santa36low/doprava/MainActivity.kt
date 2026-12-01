@@ -260,6 +260,50 @@ class MainActivity : ComponentActivity() {
             pause = db.activePause()
         }
 
+        fun syncActivityToCloud(activityId: Long) {
+            val uid = currentUser?.uid ?: return
+            Thread {
+                try {
+                    val record = db.activity(activityId)
+                        ?: throw IllegalStateException("Činnost nebyla nalezena v místní databázi.")
+                    val route = db.routePoints(activityId)
+                    val pauses = db.pausesForActivity(activityId)
+                    CloudActivitySync.upsert(uid, record, route, pauses)
+                    runOnUiThread {
+                        android.widget.Toast.makeText(this@MainActivity, "Činnost byla uložena do cloudu.", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        android.widget.Toast.makeText(
+                            this@MainActivity,
+                            "Činnost zůstala v telefonu, ale uložení do cloudu selhalo: ${e.cause?.localizedMessage ?: e.localizedMessage ?: "chyba"}",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }.start()
+        }
+
+        fun deleteActivityFromCloud(activityId: Long) {
+            val uid = currentUser?.uid ?: return
+            Thread {
+                try {
+                    CloudActivitySync.delete(uid, activityId)
+                    runOnUiThread {
+                        android.widget.Toast.makeText(this@MainActivity, "Činnost byla odstraněna také z cloudu.", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        android.widget.Toast.makeText(
+                            this@MainActivity,
+                            "Místní záznam byl smazán, ale smazání z cloudu selhalo: ${e.cause?.localizedMessage ?: e.localizedMessage ?: "chyba"}",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }.start()
+        }
+
         fun completePlace(name: String?) {
             val action = pendingPlaceAction
             pendingPlaceAction = null
@@ -329,6 +373,7 @@ class MainActivity : ComponentActivity() {
                 activityNote = ""
                 pendingNoteAction = { note ->
                     db.finish(current.id, null, null, null, null, endedAt, note)
+                    syncActivityToCloud(current.id)
                     refresh()
                 }
                 noteDialogVisible = true
@@ -340,11 +385,13 @@ class MainActivity : ComponentActivity() {
                     pendingNoteAction = { note ->
                         if (current.type != "Pauza" && lat != null && lon != null) db.addRoutePoint(current.id, lat, lon)
                         db.finish(current.id, lat, lon, null, companyName, endedAt, note)
+                        syncActivityToCloud(current.id)
                         if (lat != null && lon != null) {
                             Thread {
                                 val locationName = runCatching { PlaceLookup.reverseGeocode(lat, lon) }.getOrNull()
                                 if (!locationName.isNullOrBlank()) {
                                     db.updateEndPlace(current.id, locationName)
+                                    syncActivityToCloud(current.id)
                                     runOnUiThread { refresh() }
                                 }
                             }.start()
@@ -707,6 +754,7 @@ class MainActivity : ComponentActivity() {
                         val item = editingItem
                         if (item != null && startMs != null && (editEnd.isBlank() || endMs != null)) {
                             db.updateActivity(item.id, editType.trim().ifBlank { item.type }, startMs, endMs, editStartPlace, editEndPlace, editCompany, editNote)
+                            syncActivityToCloud(item.id)
                             editingItem = null
                             refresh()
                         }
@@ -725,6 +773,7 @@ class MainActivity : ComponentActivity() {
                         deletingItem?.let { item ->
                             if (active?.id == item.id) stopService(Intent(this@MainActivity, RouteTrackingService::class.java))
                             db.deleteActivity(item.id)
+                            deleteActivityFromCloud(item.id)
                         }
                         deletingItem = null
                         refresh()
