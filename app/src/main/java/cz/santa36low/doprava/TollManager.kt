@@ -163,14 +163,19 @@ fun TollManagerScreen(userId: String?, navy: Color, blue: Color) {
                                     override fun onPageFinished(view: WebView, url: String?) {
                                         super.onPageFinished(view, url)
                                         val plateJson = org.json.JSONObject.quote(vehicle.plate)
-                                        val countryJson = org.json.JSONObject.quote(destination.name)
-                                        val script = "(function(){var p=" + plateJson + ";var c=" + countryJson + ";" +
+                                        // EuroPAMaut expects the vehicle's registration country here,
+                                        // not the destination country whose vignette is being checked.
+                                        val registrationCodeJson = org.json.JSONObject.quote(vehicle.countryCode.uppercase())
+                                        val registrationNameJson = org.json.JSONObject.quote(
+                                            tollCountries.firstOrNull { it.code == vehicle.countryCode }?.name ?: vehicle.countryCode
+                                        )
+                                        val script = "(function(){var p=" + plateJson + ";var c=" + registrationCodeJson + ";var cn=" + registrationNameJson + ";" +
                                             "var n=function(s){return (s||'').toLowerCase()};" +
                                             "var a=Array.from(document.querySelectorAll('input:not([type=hidden])'));" +
                                             "var x=a.find(function(e){return /plate|kennzeichen|registration|license|number/i.test([e.placeholder,e.name,e.id,e.getAttribute('aria-label')].join(' '))})||a.find(function(e){return e.type==='text'});" +
                                             "if(x){var z=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;z.call(x,p);x.dispatchEvent(new Event('input',{bubbles:true}));x.dispatchEvent(new Event('change',{bubbles:true}));}" +
-                                            "var s=Array.from(document.querySelectorAll('select'));var q=s.find(function(e){return Array.from(e.options).some(function(o){return n(o.text+' '+o.value).indexOf(n(c))>=0})});" +
-                                            "if(q){var o=Array.from(q.options).find(function(t){return n(t.text+' '+t.value).indexOf(n(c))>=0});if(o){q.value=o.value;q.dispatchEvent(new Event('change',{bubbles:true}))}}" +
+                                            "var s=Array.from(document.querySelectorAll('select'));var q=s.find(function(e){return Array.from(e.options).some(function(o){return (o.value||'').trim().toUpperCase()===c||n(o.text).trim()===n(cn).trim()})});" +
+                                            "if(q){var o=Array.from(q.options).find(function(t){return (t.value||'').trim().toUpperCase()===c||n(t.text).trim()===n(cn).trim()});if(o){q.value=o.value;q.dispatchEvent(new Event('input',{bubbles:true}));q.dispatchEvent(new Event('change',{bubbles:true}))}}" +
                                             "var b=Array.from(document.querySelectorAll('button,input[type=submit]')).find(function(e){return /check|verify|search|start/i.test(e.innerText||e.value||'')});" +
                                             "if(x&&b){setTimeout(function(){b.click()},600);return 'SUBMITTED'}else{return 'NO_ACCESS'}" +
                                             "})()"
