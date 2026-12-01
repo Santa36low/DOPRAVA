@@ -29,6 +29,14 @@ private data class TollVehicle(
 
 private data class TollCountry(val code: String, val name: String, val portal: String)
 
+private fun countryFlag(code: String): String {
+    val normalized = code.uppercase()
+    if (normalized.length != 2 || normalized.any { it !in 'A'..'Z' }) return "🏳️"
+    return normalized.map { char ->
+        Character.toChars(0x1F1E6 + (char - 'A')).concatToString()
+    }.joinToString("")
+}
+
 private val tollCountries = listOf(
     TollCountry("CZ", "Česká republika", "https://edalnice.gov.cz/en.html"),
     TollCountry("SK", "Slovensko", "https://eznamka.sk/selfcare/modification/select/select-vignettes/?operation=Check"),
@@ -130,7 +138,7 @@ fun TollManagerScreen(userId: String?, navy: Color, blue: Color) {
                 else -> {
                     Text("Přehled zemí", style = MaterialTheme.typography.titleMedium, color = navy)
                     Text(
-                        "Automatické načítání výsledků z těchto registrů zatím není spolehlivě dostupné. Tlačítko otevře kontrolu dané země; dokud výsledek nelze bezpečně načíst, aplikace zobrazí „Nelze ověřit“.",
+                        "Tlačítko Ověřit spustí dostupnou kontrolu pro vybranou zemi. Automatické vyhodnocení výsledku je zatím zapojené pouze pro Českou republiku; u ostatních zemí se otevře ověřovací portál.",
                         style = MaterialTheme.typography.bodySmall
                     )
                     LazyColumn(
@@ -143,8 +151,12 @@ fun TollManagerScreen(userId: String?, navy: Color, blue: Color) {
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                                 ) {
-                                    Text(country.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                                    TextButton(
+                                    Text(
+                                        "${countryFlag(country.code)}  ${country.name}",
+                                        modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.bodyLarge
+                                    )
+                                    Button(
                                         onClick = {
                                             if (country.code == "CZ") {
                                                 context.startActivity(
@@ -157,7 +169,7 @@ fun TollManagerScreen(userId: String?, navy: Color, blue: Color) {
                                             }
                                         }
                                     ) {
-                                        Text("Nelze ověřit")
+                                        Text("Ověřit")
                                     }
                                 }
                             }
