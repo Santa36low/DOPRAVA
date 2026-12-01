@@ -24,14 +24,14 @@ private data class TollVehicle(
 private data class TollCountry(val code: String, val name: String, val portal: String, val note: String)
 
 private val tollCountries = listOf(
-    TollCountry("CZ", "Česká republika", "https://edalnice.gov.cz/en/validation", "Oficiální kontrola platnosti podle státu registrace a SPZ."),
-    TollCountry("SK", "Slovensko", "https://eznamka.sk/en", "Oficiální portál eZ známka; ověření otevři v části kontroly známky."),
+    TollCountry("CZ", "Česká republika", "https://edalnice.gov.cz/en.html", "Oficiální kontrola platnosti podle státu registrace a SPZ."),
+    TollCountry("SK", "Slovensko", "https://eznamka.sk/selfcare/modification/select/select-vignettes/?operation=Check", "Oficiální kontrola platnosti e-známky podle SPZ."),
     TollCountry("AT", "Rakousko", "https://shop.asfinag.at/en/", "Oficiální ASFINAG portál; vyhledej kontrolu platnosti digitální známky."),
     TollCountry("HU", "Maďarsko", "https://nemzetiutdij.hu/hu/query-valid-e-vignettes", "Oficiální dotaz na aktuálně platnou e-známku podle státu registrace a SPZ."),
     TollCountry("SI", "Slovinsko", "https://evinjeta.dars.si/selfcare/de/check-validity/request", "Oficiální DARS kontrola platnosti e-známky."),
     TollCountry("RO", "Rumunsko", "https://www.roviniete.ro/en", "Oficiální prodejní/ověřovací portál; dostupnost kontroly se může lišit."),
-    TollCountry("BG", "Bulharsko", "https://web.bgtoll.bg/", "Oficiální portál BG Toll; vyber kontrolu platnosti e-známky."),
-    TollCountry("CH", "Švýcarsko", "https://www.e-vignette.ch/", "Oficiální federální portál pro švýcarskou e-známku.")
+    TollCountry("BG", "Bulharsko", "https://web.bgtoll.bg/", "Oficiální BG Toll registr umožňuje kontrolu platnosti podle registrační značky."),
+    TollCountry("CH", "Švýcarsko", "https://via.admin.ch/shop/dashboard", "Oficiální federální portál pro švýcarskou e-známku.")
 )
 
 @Composable
