@@ -1,11 +1,17 @@
 package cz.santa36low.doprava
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -84,13 +90,32 @@ fun TollManagerScreen(userId: String?, navy: Color, blue: Color) {
         } else if (vehicle == null) {
             Text("Nejdříve přidej vozidlo v nabídce Vozidla.")
         } else {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("Vybrané vozidlo", style = MaterialTheme.typography.titleMedium, color = navy)
-                    Text(vehicle.plate, style = MaterialTheme.typography.headlineSmall, color = blue)
-                    Text("Stát registrace: ${tollCountries.firstOrNull { it.code == vehicle.countryCode }?.name ?: vehicle.countryCode}")
-                    Text("Hmotnost: ${if (vehicle.weightTons > 0) "${vehicle.weightTons} t" else "neuvedena"}")
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("SPZ VYBRANÉHO VOZIDLA", style = MaterialTheme.typography.labelMedium, color = navy)
+                Row(
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text(vehicle.plate.ifBlank { "SPZ NENÍ VYPLNĚNA" }, style = MaterialTheme.typography.headlineLarge, color = blue)
+                    IconButton(
+                        onClick = {
+                            if (vehicle.plate.isNotBlank()) {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("SPZ", vehicle.plate))
+                                Toast.makeText(context, "SPZ zkopírována", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        enabled = vehicle.plate.isNotBlank()
+                    ) {
+                        Icon(Icons.Filled.ContentCopy, contentDescription = "Kopírovat SPZ", tint = blue)
+                    }
                 }
+                Text("Stát registrace: ${tollCountries.firstOrNull { it.code == vehicle.countryCode }?.name ?: vehicle.countryCode}")
+                Text("Hmotnost: ${if (vehicle.weightTons > 0) "${vehicle.weightTons} t" else "neuvedena"}")
             }
             if (vehicle.weightTons <= 0.0) {
                 Text("Doplň u vozidla hmotnost. Bez ní nelze ověřit, že spadá do limitu 3,5 t.", color = Color(0xFFB3261E))
