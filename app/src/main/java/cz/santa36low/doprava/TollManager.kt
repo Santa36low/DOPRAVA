@@ -6,6 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.webkit.WebChromeClient
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -47,6 +51,8 @@ fun TollManagerScreen(userId: String?, navy: Color, blue: Color) {
     var loading by remember(userId) { mutableStateOf(userId != null) }
     var error by remember(userId) { mutableStateOf("") }
     var selectedCountry by remember { mutableStateOf("CZ") }
+    var automaticCheck by remember { mutableStateOf(false) }
+    var checkStatus by remember { mutableStateOf("") }
 
     DisposableEffect(userId) {
         if (userId == null) {
@@ -137,13 +143,57 @@ fun TollManagerScreen(userId: String?, navy: Color, blue: Color) {
                 Text(destination.note)
                 Button(
                     onClick = {
-                        val uri = Uri.parse(destination.portal)
-                        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        automaticCheck = true
+                        checkStatus = "Pokus o automatické vyplnění kontroly…"
                     },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = blue)
-                ) { Text("Otevřít oficiální ověření") }
-                Text("Na oficiálním webu zkontroluj SPZ ${vehicle.plate} a stát registrace ${vehicle.countryCode}. Aplikace zatím výsledek z webu automaticky nepřebírá, proto ho nebude označovat jako platný ani neplatný.")
+                ) { Text("Zkusit automaticky ověřit platnost") }
+                Text("SPZ bude odeslána externí službě EuroPAMaut. U některých zemí nemusí jít o oficiální ověření.", style = MaterialTheme.typography.bodySmall)
+                if (automaticCheck) {
+                    Text(checkStatus, color = Color(0xFFB3261E))
+                    AndroidView(
+                        modifier = Modifier.fillMaxWidth().height(540.dp),
+                        factory = { ctx ->
+                            WebView(ctx).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                webChromeClient = WebChromeClient()
+                                webViewClient = object : WebViewClient() {
+                                    override fun onPageFinished(view: WebView, url: String?) {
+                                        super.onPageFinished(view, url)
+                                        val plateJson = org.json.JSONObject.quote(vehicle.plate)
+                                        val countryJson = org.json.JSONObject.quote(destination.name)
+                                        val script = "(function(){var p=" + plateJson + ";var c=" + countryJson + ";" +
+                                            "var n=function(s){return (s||'').toLowerCase()};" +
+                                            "var a=Array.from(document.querySelectorAll('input:not([type=hidden])'));" +
+                                            "var x=a.find(function(e){return /plate|kennzeichen|registration|license|number/i.test([e.placeholder,e.name,e.id,e.getAttribute('aria-label')].join(' '))})||a.find(function(e){return e.type==='text'});" +
+                                            "if(x){var z=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;z.call(x,p);x.dispatchEvent(new Event('input',{bubbles:true}));x.dispatchEvent(new Event('change',{bubbles:true}));}" +
+                                            "var s=Array.from(document.querySelectorAll('select'));var q=s.find(function(e){return Array.from(e.options).some(function(o){return n(o.text+' '+o.value).indexOf(n(c))>=0})});" +
+                                            "if(q){var o=Array.from(q.options).find(function(t){return n(t.text+' '+t.value).indexOf(n(c))>=0});if(o){q.value=o.value;q.dispatchEvent(new Event('change',{bubbles:true}))}}" +
+                                            "var b=Array.from(document.querySelectorAll('button,input[type=submit]')).find(function(e){return /check|verify|search|start/i.test(e.innerText||e.value||'')});" +
+                                            "if(x&&b){setTimeout(function(){b.click()},600)}else{document.title='DOPRAVA_NO_ACCESS'}" +
+                                            "})()"
+                                        view.evaluateJavascript(script, null)
+                                    }
+                                    override fun onReceivedError(view: WebView, request: android.webkit.WebResourceRequest, error: android.webkit.WebResourceError) {
+                                        if (request.isForMainFrame) checkStatus = "Nemáme přístup k automatické kontrole. Je potřeba ověřit ručně."
+                                    }
+                                }
+                                loadUrl("https://europamaut.com/en/check-plate")
+                            }
+                        },
+                        update = { }
+                    )
+                    OutlinedButton(onClick = { automaticCheck = false }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Zavřít automatickou kontrolu")
+                    }
+                }
+                OutlinedButton(
+                    onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(destination.portal))) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Otevřít oficiální ruční ověření") }
+                Text("Pokud se automatický pokus nespustí, je potřeba ověřit známku ručně. Aplikace nebude neověřený výsledek označovat jako platný ani neplatný.")
             }
         }
         if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E))
