@@ -13,6 +13,7 @@
         </activity>
         <activity android:name=".TrackMapActivity" android:exported="false" />
         <activity android:name=".NavigationActivity" android:exported="false" />
+        <activity android:name=".CzechVignetteCheckActivity" android:exported="false" />
         <service android:name=".RouteTrackingService" android:exported="false" android:foregroundServiceType="location"/>
     </application>
 </manifest>
