@@ -55,7 +55,7 @@ object CloudActivitySync {
 
     private fun replaceSubcollection(
         collection: com.google.firebase.firestore.CollectionReference,
-        documents: List<Pair<String, Map<String, Any>>>
+        documents: List<Pair<String, Map<String, Any?>>>
     ) {
         clearSubcollection(collection)
         documents.chunked(400).forEach { chunk ->
