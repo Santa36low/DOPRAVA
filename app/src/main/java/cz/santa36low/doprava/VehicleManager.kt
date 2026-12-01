@@ -18,6 +18,7 @@ private data class DriverVehicle(
     val kind: String,
     val type: String,
     val plate: String,
+    val registrationCountryCode: String,
     val weightTons: Double,
     val heightMeters: Double,
     val widthMeters: Double,
@@ -30,6 +31,7 @@ private fun com.google.firebase.firestore.DocumentSnapshot.toDriverVehicle(): Dr
         kind = getString("kind").orEmpty(),
         type = getString("type").orEmpty(),
         plate = getString("plate").orEmpty(),
+        registrationCountryCode = getString("registrationCountryCode") ?: "CZ",
         weightTons = getDouble("weightTons") ?: 0.0,
         heightMeters = getDouble("heightMeters") ?: 0.0,
         widthMeters = getDouble("widthMeters") ?: 0.0,
@@ -47,6 +49,8 @@ fun VehicleManagerScreen(userId: String?, navy: Color, blue: Color) {
     var kind by remember(userId) { mutableStateOf("") }
     var type by remember(userId) { mutableStateOf("") }
     var plate by remember(userId) { mutableStateOf("") }
+    var registrationCountryCode by remember(userId) { mutableStateOf("CZ") }
+    var countryMenuExpanded by remember(userId) { mutableStateOf(false) }
     var weightTons by remember(userId) { mutableStateOf("") }
     var heightMeters by remember(userId) { mutableStateOf("") }
     var widthMeters by remember(userId) { mutableStateOf("") }
@@ -134,6 +138,7 @@ fun VehicleManagerScreen(userId: String?, navy: Color, blue: Color) {
                 kind = ""
                 type = ""
                 plate = ""
+                registrationCountryCode = "CZ"
                 weightTons = ""
                 heightMeters = ""
                 widthMeters = ""
@@ -169,6 +174,7 @@ fun VehicleManagerScreen(userId: String?, navy: Color, blue: Color) {
                         }
                         Text("Druh: ${vehicle.kind}")
                         Text("Typ: ${vehicle.type}")
+                        Text("Stát registrace: ${registrationCountryName(vehicle.registrationCountryCode)}")
                         if (vehicle.weightTons > 0 || vehicle.heightMeters > 0 || vehicle.widthMeters > 0) {
                             Text("Hmotnost: ${if (vehicle.weightTons > 0) vehicle.weightTons.toString() + " t" else "—"}  •  Výška: ${if (vehicle.heightMeters > 0) vehicle.heightMeters.toString() + " m" else "—"}  •  Šířka: ${if (vehicle.widthMeters > 0) vehicle.widthMeters.toString() + " m" else "—"}")
                         } else {
@@ -181,6 +187,7 @@ fun VehicleManagerScreen(userId: String?, navy: Color, blue: Color) {
                                 kind = vehicle.kind
                                 type = vehicle.type
                                 plate = vehicle.plate
+                                registrationCountryCode = vehicle.registrationCountryCode
                                 weightTons = if (vehicle.weightTons > 0) vehicle.weightTons.toString() else ""
                                 heightMeters = if (vehicle.heightMeters > 0) vehicle.heightMeters.toString() else ""
                                 widthMeters = if (vehicle.widthMeters > 0) vehicle.widthMeters.toString() else ""
@@ -213,6 +220,16 @@ fun VehicleManagerScreen(userId: String?, navy: Color, blue: Color) {
                     OutlinedTextField(value = kind, onValueChange = { kind = it }, label = { Text("Druh vozidla") }, singleLine = true)
                     OutlinedTextField(value = type, onValueChange = { type = it }, label = { Text("Typ vozidla") }, singleLine = true)
                     OutlinedTextField(value = plate, onValueChange = { plate = it.uppercase() }, label = { Text("SPZ") }, singleLine = true)
+                    Box {
+                        OutlinedButton(onClick = { countryMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Stát registrace: ${registrationCountryName(registrationCountryCode)}")
+                        }
+                        DropdownMenu(expanded = countryMenuExpanded, onDismissRequest = { countryMenuExpanded = false }) {
+                            registrationCountries.forEach { (code, name) ->
+                                DropdownMenuItem(text = { Text(name) }, onClick = { registrationCountryCode = code; countryMenuExpanded = false })
+                            }
+                        }
+                    }
                     Text("Rozměry a hmotnost pro plánování tras", style = MaterialTheme.typography.labelLarge)
                     OutlinedTextField(value = weightTons, onValueChange = { weightTons = it.replace(',', '.') }, label = { Text("Hmotnost vozidla (t)") }, singleLine = true)
                     OutlinedTextField(value = heightMeters, onValueChange = { heightMeters = it.replace(',', '.') }, label = { Text("Výška (m)") }, singleLine = true)
@@ -235,6 +252,7 @@ fun VehicleManagerScreen(userId: String?, navy: Color, blue: Color) {
                             "kind" to kind.trim(),
                             "type" to type.trim(),
                             "plate" to normalizedPlate,
+                            "registrationCountryCode" to registrationCountryCode,
                             "weightTons" to weight,
                             "heightMeters" to height,
                             "widthMeters" to width,
