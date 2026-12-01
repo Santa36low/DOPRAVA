@@ -39,6 +39,91 @@ class Database(context: Context) : SQLiteOpenHelper(context, "doprava.db", null,
         if (oldVersion < 5) db.execSQL("ALTER TABLE activities ADD COLUMN company TEXT")
     }
 
+    /**
+     * Bezpečně sloučí cloudovou databázi do místní. Místní záznamy se nikdy nemažou.
+     * Při kolizi ID činnosti dostane cloudový záznam nové lokální ID; trasy a pauzy
+     * se připojí k tomuto novému ID. Opakovaná synchronizace nevytváří duplicity.
+     */
+    fun mergeFromFile(source: File) {
+        require(source.exists() && source.length() > 0L) { "Cloudová databáze není dostupná." }
+        val target = writableDatabase
+        target.execSQL("ATTACH DATABASE ? AS cloud", arrayOf(source.absolutePath))
+        try {
+            target.beginTransaction()
+            try {
+                target.execSQL("CREATE TEMP TABLE IF NOT EXISTS cloud_activity_map(cloud_id INTEGER PRIMARY KEY, local_id INTEGER NOT NULL)")
+                target.execSQL("DELETE FROM temp.cloud_activity_map")
+                target.rawQuery(
+                    "SELECT id,type,start_time,end_time,start_lat,start_lon,end_lat,end_lon,start_place,end_place,company,note FROM cloud.activities ORDER BY id",
+                    null
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        val cloudId = c.getLong(0)
+                        val same = target.rawQuery(
+                            """SELECT 1 FROM activities WHERE id=? AND type=? AND start_time=?
+                               AND end_time IS ? AND start_lat IS ? AND start_lon IS ?
+                               AND end_lat IS ? AND end_lon IS ? AND start_place IS ?
+                               AND end_place IS ? AND company IS ? AND note IS ? LIMIT 1""",
+                            arrayOf(
+                                cloudId.toString(), c.getString(1), c.getLong(2).toString(),
+                                if (c.isNull(3)) null else c.getLong(3).toString(),
+                                if (c.isNull(4)) null else c.getDouble(4).toString(),
+                                if (c.isNull(5)) null else c.getDouble(5).toString(),
+                                if (c.isNull(6)) null else c.getDouble(6).toString(),
+                                if (c.isNull(7)) null else c.getDouble(7).toString(),
+                                if (c.isNull(8)) null else c.getString(8),
+                                if (c.isNull(9)) null else c.getString(9),
+                                if (c.isNull(10)) null else c.getString(10),
+                                if (c.isNull(11)) null else c.getString(11)
+                            )
+                        ).use { it.moveToFirst() }
+                        val localId = if (same) cloudId else {
+                            val values = ContentValues().apply {
+                                put("type", c.getString(1)); put("start_time", c.getLong(2))
+                                if (c.isNull(3)) putNull("end_time") else put("end_time", c.getLong(3))
+                                if (c.isNull(4)) putNull("start_lat") else put("start_lat", c.getDouble(4))
+                                if (c.isNull(5)) putNull("start_lon") else put("start_lon", c.getDouble(5))
+                                if (c.isNull(6)) putNull("end_lat") else put("end_lat", c.getDouble(6))
+                                if (c.isNull(7)) putNull("end_lon") else put("end_lon", c.getDouble(7))
+                                if (c.isNull(8)) putNull("start_place") else put("start_place", c.getString(8))
+                                if (c.isNull(9)) putNull("end_place") else put("end_place", c.getString(9))
+                                if (c.isNull(10)) putNull("company") else put("company", c.getString(10))
+                                put("note", if (c.isNull(11)) "" else c.getString(11))
+                            }
+                            target.insertOrThrow("activities", null, values)
+                        }
+                        target.execSQL("INSERT OR REPLACE INTO temp.cloud_activity_map(cloud_id,local_id) VALUES(?,?)", arrayOf(cloudId, localId))
+                    }
+                }
+                target.execSQL(
+                    """INSERT INTO route_points(activity_id,time,lat,lon)
+                       SELECT m.local_id,r.time,r.lat,r.lon FROM cloud.route_points r
+                       JOIN temp.cloud_activity_map m ON m.cloud_id=r.activity_id
+                       WHERE NOT EXISTS (SELECT 1 FROM route_points x WHERE x.activity_id=m.local_id
+                         AND x.time=r.time AND x.lat=r.lat AND x.lon=r.lon)"""
+                )
+                target.execSQL(
+                    """INSERT INTO pauses(activity_id,start_time,end_time)
+                       SELECT m.local_id,p.start_time,p.end_time FROM cloud.pauses p
+                       JOIN temp.cloud_activity_map m ON m.cloud_id=p.activity_id
+                       WHERE NOT EXISTS (SELECT 1 FROM pauses x WHERE x.activity_id=m.local_id
+                         AND x.start_time=p.start_time AND x.end_time IS p.end_time)"""
+                )
+                target.execSQL(
+                    """INSERT INTO fuel(liters,time,lat,lon)
+                       SELECT f.liters,f.time,f.lat,f.lon FROM cloud.fuel f
+                       WHERE NOT EXISTS (SELECT 1 FROM fuel x WHERE x.liters=f.liters AND x.time=f.time
+                         AND x.lat IS f.lat AND x.lon IS f.lon)"""
+                )
+                target.setTransactionSuccessful()
+            } finally {
+                target.endTransaction()
+            }
+        } finally {
+            target.execSQL("DETACH DATABASE cloud")
+        }
+    }
+
     // Zajistí přesun všech potvrzených změn z WAL do hlavního souboru před exportem.
     fun checkpointForBackup() {
         writableDatabase.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
