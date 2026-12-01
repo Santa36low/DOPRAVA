@@ -146,7 +146,15 @@ fun TollManagerScreen(userId: String?, navy: Color, blue: Color) {
                                     Text(country.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                                     TextButton(
                                         onClick = {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(country.portal)))
+                                            if (country.code == "CZ") {
+                                                context.startActivity(
+                                                    Intent(context, CzechVignetteCheckActivity::class.java)
+                                                        .putExtra(CzechVignetteCheckActivity.EXTRA_PLATE, vehicle.plate)
+                                                        .putExtra(CzechVignetteCheckActivity.EXTRA_COUNTRY, vehicle.countryCode)
+                                                )
+                                            } else {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(country.portal)))
+                                            }
                                         }
                                     ) {
                                         Text("Nelze ověřit")
