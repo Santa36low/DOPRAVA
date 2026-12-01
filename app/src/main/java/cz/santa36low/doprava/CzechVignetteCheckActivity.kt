@@ -197,7 +197,7 @@ class CzechVignetteCheckActivity : Activity() {
             "INVALID" -> "Neaktivní"
             else -> "Nelze ověřit"
         }
-        statusView.text = "\$label\n\$detail"
+        statusView.text = "$label\n$detail"
         statusView.setTextColor(
             when (status) {
                 "VALID" -> Color.rgb(27, 115, 64)
