@@ -918,6 +918,8 @@ class MainActivity : ComponentActivity() {
                         }
                     } else if (page == 4) {
                         VehicleManagerScreen(userId = currentUser?.uid, navy = navy, blue = blue)
+                    } else if (page == 6) {
+                        TollManagerScreen(userId = currentUser?.uid, navy = navy, blue = blue)
                     } else if (page == 3) {
                         Text("Záloha", style = MaterialTheme.typography.titleLarge, color = navy)
                         Text("Online data jsou oddělená podle přihlášeného řidiče. Uložit online odešle místní databázi do Firebase. Synchronizace online stáhne poslední online zálohu a nahradí jí místní databázi.")
@@ -1456,6 +1458,17 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Icon(Icons.Filled.LocalShipping, contentDescription = null, tint = Color.White)
                     Text("Vozidla", color = Color.White)
+                }
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        page = 6
+                        drawerScope.launch { drawerState.close() }
+                    }.padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.Filled.Directions, contentDescription = null, tint = Color.White)
+                    Text("Dálnice", color = Color.White)
                 }
                 Row(
                     Modifier.fillMaxWidth().clickable {
