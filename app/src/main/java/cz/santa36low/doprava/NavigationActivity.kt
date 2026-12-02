@@ -8,6 +8,7 @@ import android.location.Location
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -30,6 +31,7 @@ import org.maplibre.android.MapLibre
 import org.maplibre.android.annotations.MarkerOptions
 import org.maplibre.android.annotations.PolylineOptions
 import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapView
@@ -70,6 +72,7 @@ class NavigationActivity : Activity() {
     private var locationCallback: LocationCallback? = null
     private var textToSpeech: TextToSpeech? = null
     private var ttsReady = false
+    private var navigation3D = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,37 +84,14 @@ class NavigationActivity : Activity() {
         buildLayout()
         mapView.onCreate(savedInstanceState)
         mapView.getMapAsync { map ->
-            val token = BuildConfig.MAPBOX_PUBLIC_TOKEN
-            if (token.isNotBlank()) {
-                val styleJson = """
-                    {
-                      "version": 8,
-                      "sources": {
-                        "mapbox-raster": {
-                          "type": "raster",
-                          "tiles": ["https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/512/{z}/{x}/{y}?access_token=$token"],
-                          "tileSize": 512,
-                          "attribution": "© Mapbox © OpenStreetMap contributors"
-                        }
-                      },
-                      "layers": [
-                        {"id": "mapbox-raster-layer", "type": "raster", "source": "mapbox-raster"}
-                      ]
-                    }
-                """.trimIndent()
-                map.setStyle(Style.Builder().fromJson(styleJson)) {
-                    mapReady = true
-                    map.uiSettings.isLogoEnabled = true
-                    drawRoute()
-                    currentLocation?.let { map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.latitude, it.longitude), 13.0)) }
-                }
-            } else {
-                map.setStyle("https://tiles.openfreemap.org/styles/liberty") {
-                    mapReady = true
-                    map.uiSettings.isLogoEnabled = true
-                    statusText.text = "Mapbox token není dostupný – používám záložní mapu."
-                    drawRoute()
-                    currentLocation?.let { map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.latitude, it.longitude), 13.0)) }
+            // Vector map podklad je ostrejsi pri priblizovani a nezavisi na Mapbox raster tiles.
+            map.setStyle("https://tiles.openfreemap.org/styles/liberty") {
+                mapReady = true
+                map.uiSettings.isLogoEnabled = true
+                map.uiSettings.isCompassEnabled = true
+                drawRoute()
+                currentLocation?.let {
+                    map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.latitude, it.longitude), 13.0))
                 }
             }
         }
@@ -207,8 +187,27 @@ class NavigationActivity : Activity() {
         panel.addView(guidanceText)
         val scroll = ScrollView(this).apply { isFillViewport = false; addView(panel) }
         root.addView(scroll, LinearLayout.LayoutParams(-1, -2))
+        val mapContainer = FrameLayout(this)
         mapView = MapView(this)
-        root.addView(mapView, LinearLayout.LayoutParams(-1, 0, 1f))
+        mapContainer.addView(mapView, FrameLayout.LayoutParams(-1, -1))
+        val cameraControls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(8, 8, 8, 8)
+        }
+        val twoDButton = Button(this).apply {
+            text = "2D"
+            setOnClickListener { setNavigationCamera(false) }
+        }
+        val threeDButton = Button(this).apply {
+            text = "3D"
+            setOnClickListener { setNavigationCamera(true) }
+        }
+        cameraControls.addView(twoDButton)
+        cameraControls.addView(threeDButton)
+        val controlsParams = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END)
+        mapContainer.addView(cameraControls, controlsParams)
+        root.addView(mapContainer, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
     }
 
@@ -508,6 +507,7 @@ class NavigationActivity : Activity() {
     private fun startNavigationMode() {
         if (routePoints.isEmpty()) return
         navigationStarted = true
+        setNavigationCamera(true)
         navigateButton.text = "Ukončit navigaci"
         navigateButton.isEnabled = true
         navigateButton.setOnClickListener {
@@ -547,12 +547,40 @@ class NavigationActivity : Activity() {
                     calculateRoute(forceCurrentStart = true)
                 }
                 if (mapReady) mapView.getMapAsync { map ->
-                    map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(location.latitude, location.longitude), 16.5))
+                    val bearing = if (location.hasBearing()) location.bearing.toDouble() else map.cameraPosition.bearing
+                    val camera = CameraPosition.Builder()
+                        .target(LatLng(location.latitude, location.longitude))
+                        .zoom(16.5)
+                        .bearing(bearing)
+                        .tilt(if (navigation3D) 50.0 else 0.0)
+                        .build()
+                    map.animateCamera(CameraUpdateFactory.newCameraPosition(camera), 700)
                 }
             }
         }
         LocationServices.getFusedLocationProviderClient(this)
             .requestLocationUpdates(request, locationCallback!!, Looper.getMainLooper())
+    }
+
+    private fun setNavigationCamera(enable3D: Boolean) {
+        navigation3D = enable3D
+        if (!mapReady) return
+        val location = currentLocation
+        mapView.getMapAsync { map ->
+            val target = location?.let { LatLng(it.latitude, it.longitude) } ?: map.cameraPosition.target
+            val bearing = if (navigationStarted && location?.hasBearing() == true) {
+                location.bearing.toDouble()
+            } else {
+                map.cameraPosition.bearing
+            }
+            val camera = CameraPosition.Builder()
+                .target(target)
+                .zoom(if (navigationStarted) 16.5 else map.cameraPosition.zoom)
+                .bearing(bearing)
+                .tilt(if (enable3D) 50.0 else 0.0)
+                .build()
+            map.animateCamera(CameraUpdateFactory.newCameraPosition(camera), 500)
+        }
     }
 
     private fun stopNavigationUpdates() {
