@@ -687,7 +687,7 @@ class NavigationActivity : Activity() {
             if (points.size < 2) throw IllegalStateException("Mapbox nevrátil použitelnou geometrii trasy.")
             val km = route.optDouble("distance", 0.0) / 1000.0
             val minutes = (route.optDouble("duration", 0.0) / 60.0).roundToInt()
-            return Triple(points, "Mapbox • \${"%.1f".format(Locale("cs", "CZ"), km)} km • přibližně $minutes min • \${locations.size - 2} zastávek • omezení dle dostupných mapových dat", parsedManeuvers)
+            return Triple(points, "Mapbox • ${"%.1f".format(Locale("cs", "CZ"), km)} km • přibližně $minutes min • ${locations.size - 2} zastávek • omezení dle dostupných mapových dat", parsedManeuvers)
         } finally { connection.disconnect() }
     }
 
