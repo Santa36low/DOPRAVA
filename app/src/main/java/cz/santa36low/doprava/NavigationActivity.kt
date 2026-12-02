@@ -478,7 +478,7 @@ class NavigationActivity : Activity() {
                 } else geocode(startText))
                 stopTexts.forEach { locations.add(geocode(it)) }
                 locations.add(geocode(destination))
-                val route = requestTruckRoute(locations, preferMainRoads)
+                val route = requestTruckRoute(locations)
                 runOnUiThread {
                     routePoints = route.first
                     rememberRecentDestination(destination)
@@ -631,7 +631,7 @@ class NavigationActivity : Activity() {
         } finally { connection.disconnect() }
     }
 
-    private fun requestTruckRoute(locations: List<Pair<Double, Double>>, preferMainRoads: Boolean): Triple<List<LatLng>, String, List<NavManeuver>> {
+    private fun requestTruckRoute(locations: List<Pair<Double, Double>>): Triple<List<LatLng>, String, List<NavManeuver>> {
         if (locations.size > 25) throw IllegalArgumentException("Mapbox umožňuje nejvýše 25 bodů v jedné trase.")
         val token = BuildConfig.MAPBOX_PUBLIC_TOKEN
         if (token.isBlank()) throw IllegalStateException("V sestavení chybí veřejný Mapbox token.")
