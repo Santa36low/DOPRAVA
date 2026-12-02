@@ -35,6 +35,9 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import android.speech.tts.TextToSpeech
+import java.util.Locale
 import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.net.URL
@@ -69,18 +72,51 @@ class NavigationActivity : Activity() {
     private var lastRerouteAt = 0L
     private var currentManeuverIndex = 0
     private var locationCallback: LocationCallback? = null
+    private var textToSpeech: TextToSpeech? = null
+    private var ttsReady = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         MapLibre.getInstance(this)
+        textToSpeech = TextToSpeech(this) { status ->
+            ttsReady = status == TextToSpeech.SUCCESS
+            if (ttsReady) textToSpeech?.language = Locale("cs", "CZ")
+        }
         buildLayout()
         mapView.onCreate(savedInstanceState)
         mapView.getMapAsync { map ->
-            map.setStyle("https://tiles.openfreemap.org/styles/liberty") {
-                mapReady = true
-                map.uiSettings.isLogoEnabled = true
-                drawRoute()
-                currentLocation?.let { map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.latitude, it.longitude), 13.0)) }
+            val token = BuildConfig.MAPBOX_PUBLIC_TOKEN
+            if (token.isNotBlank()) {
+                val styleJson = """
+                    {
+                      "version": 8,
+                      "sources": {
+                        "mapbox-raster": {
+                          "type": "raster",
+                          "tiles": ["https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/512/{z}/{x}/{y}?access_token=$token"],
+                          "tileSize": 512,
+                          "attribution": "© Mapbox © OpenStreetMap contributors"
+                        }
+                      },
+                      "layers": [
+                        {"id": "mapbox-raster-layer", "type": "raster", "source": "mapbox-raster"}
+                      ]
+                    }
+                """.trimIndent()
+                map.setStyle(Style.Builder().fromJson(styleJson)) {
+                    mapReady = true
+                    map.uiSettings.isLogoEnabled = true
+                    drawRoute()
+                    currentLocation?.let { map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.latitude, it.longitude), 13.0)) }
+                }
+            } else {
+                map.setStyle("https://tiles.openfreemap.org/styles/liberty") {
+                    mapReady = true
+                    map.uiSettings.isLogoEnabled = true
+                    statusText.text = "Mapbox token není dostupný – používám záložní mapu."
+                    drawRoute()
+                    currentLocation?.let { map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.latitude, it.longitude), 13.0)) }
+                }
             }
         }
         loadSelectedVehicle()
@@ -573,8 +609,13 @@ class NavigationActivity : Activity() {
                 nearestIndex = index
             }
         }
+        val previousManeuverIndex = currentManeuverIndex
         while (currentManeuverIndex < maneuvers.lastIndex &&
             nearestIndex > maneuvers[currentManeuverIndex].endPointIndex) currentManeuverIndex++
+        if (navigationStarted && currentManeuverIndex != previousManeuverIndex) {
+            val spoken = maneuvers.getOrNull(currentManeuverIndex)?.instruction
+            if (!spoken.isNullOrBlank() && ttsReady) textToSpeech?.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "nav-step-$currentManeuverIndex")
+        }
         val next = maneuvers.getOrNull(currentManeuverIndex)
         guidanceText.text = if (next != null) {
             "DALŠÍ POKYN\n${next.instruction}\n\nVzdálenost od trasy: ${nearestDistance.roundToInt()} m"
@@ -618,57 +659,62 @@ class NavigationActivity : Activity() {
     }
 
     private fun requestTruckRoute(locations: List<Pair<Double, Double>>, preferMainRoads: Boolean): Triple<List<LatLng>, String, List<NavManeuver>> {
-        val connection = URL("https://valhalla1.openstreetmap.de/route").openConnection() as HttpURLConnection
-        connection.requestMethod = "POST"
-        connection.doOutput = true
+        if (locations.size > 25) throw IllegalArgumentException("Mapbox umožňuje nejvýše 25 bodů v jedné trase.")
+        val token = BuildConfig.MAPBOX_PUBLIC_TOKEN
+        if (token.isBlank()) throw IllegalStateException("V sestavení chybí veřejný Mapbox token.")
+        val coordinates = locations.joinToString(";") { (lat, lon) ->
+            String.format(Locale.US, "%.6f,%.6f", lon, lat)
+        }
+        val query = "steps=true&alternatives=true&overview=full&geometries=geojson&language=cs&voice_instructions=true&voice_units=metric" +
+            "&max_height=$vehicleHeight&max_width=$vehicleWidth&max_weight=$vehicleWeight&access_token=" + URLEncoder.encode(token, "UTF-8")
+        val url = URL("https://api.mapbox.com/directions/v5/mapbox/driving/$coordinates?$query")
+        val connection = url.openConnection() as HttpURLConnection
         connection.connectTimeout = 20000
         connection.readTimeout = 30000
-        connection.setRequestProperty("Content-Type", "application/json")
-        connection.setRequestProperty("User-Agent", "Doprava-Android/1.0 (cz.santa36low.doprava)")
-        val stops = JSONArray()
-        locations.forEach { (lat, lon) -> stops.put(JSONObject().put("lat", lat).put("lon", lon)) }
-        val request = JSONObject().apply {
-            put("locations", stops)
-            put("costing", "truck")
-            put("units", "kilometers")
-            put("language", "cs-CZ")
-            put("costing_options", JSONObject().put("truck", JSONObject()
-                .put("height", vehicleHeight)
-                .put("width", vehicleWidth)
-                .put("weight", vehicleWeight)
-                .put("use_highways", if (preferMainRoads) 0.95 else 0.45)
-                .put("low_class_factor", if (preferMainRoads) 3.0 else 1.0)))
-        }
+        connection.setRequestProperty("User-Agent", "Doprava-Android/1.0")
         try {
-            connection.outputStream.use { it.write(request.toString().toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val body = stream.bufferedReader().use { it.readText() }
-            if (code !in 200..299) throw IllegalStateException("Směrovací služba vrátila chybu $code: ${body.take(220)}")
+            if (code !in 200..299) throw IllegalStateException("Mapbox vrátil chybu $code: \${body.take(220)}")
             val json = JSONObject(body)
-            val trip = json.optJSONObject("trip") ?: throw IllegalStateException(json.optJSONObject("error")?.optString("message") ?: "Trasa nebyla nalezena.")
-            val legs = trip.getJSONArray("legs")
-            val points = ArrayList<LatLng>()
-            val parsedManeuvers = ArrayList<NavManeuver>()
-            var pointOffset = 0
-            for (i in 0 until legs.length()) {
-                val leg = legs.getJSONObject(i)
-                val legPoints = decodePolyline6(leg.getString("shape"))
-                points.addAll(legPoints)
-                val steps = leg.optJSONArray("maneuvers") ?: JSONArray()
-                for (j in 0 until steps.length()) {
-                    val step = steps.getJSONObject(j)
-                    val instruction = step.optString("instruction").ifBlank { "Pokračuj podle trasy" }
-                    val endIndex = pointOffset + step.optInt("end_shape_index", legPoints.lastIndex)
-                    parsedManeuvers.add(NavManeuver(instruction, endIndex.coerceAtLeast(0)))
-                }
-                pointOffset += legPoints.size
+            if (json.optString("code") != "Ok") throw IllegalStateException(json.optString("message").ifBlank { "Mapbox trasu nenalezl." })
+            val routes = json.optJSONArray("routes") ?: JSONArray()
+            if (routes.length() == 0) throw IllegalStateException("Mapbox pro zadané body nenašel trasu.")
+            val route = routes.getJSONObject(0)
+            val geometry = route.getJSONObject("geometry").getJSONArray("coordinates")
+            val points = ArrayList<LatLng>(geometry.length())
+            for (i in 0 until geometry.length()) {
+                val coordinate = geometry.getJSONArray(i)
+                points.add(LatLng(coordinate.getDouble(1), coordinate.getDouble(0)))
             }
-            if (points.size < 2) throw IllegalStateException("Směrovací služba nevrátila použitelnou trasu.")
-            val summary = trip.getJSONObject("summary")
-            val km = summary.optDouble("length", 0.0)
-            val minutes = (summary.optDouble("time", 0.0) / 60.0).roundToInt()
-            return Triple(points, "Trasa: ${"%.1f".format(java.util.Locale("cs", "CZ"), km)} km • přibližně $minutes min • ${locations.size - 2} zastávek", parsedManeuvers)
+            val parsedManeuvers = ArrayList<NavManeuver>()
+            val legs = route.optJSONArray("legs") ?: JSONArray()
+            for (i in 0 until legs.length()) {
+                val steps = legs.getJSONObject(i).optJSONArray("steps") ?: JSONArray()
+                for (j in 0 until steps.length()) {
+                    val maneuver = steps.getJSONObject(j).optJSONObject("maneuver") ?: continue
+                    val location = maneuver.optJSONArray("location") ?: continue
+                    val lat = location.optDouble(1)
+                    val lon = location.optDouble(0)
+                    var nearestIndex = 0
+                    var nearestDistance = Float.MAX_VALUE
+                    points.forEachIndexed { index, point ->
+                        val distance = FloatArray(1)
+                        Location.distanceBetween(lat, lon, point.latitude, point.longitude, distance)
+                        if (distance[0] < nearestDistance) {
+                            nearestDistance = distance[0]
+                            nearestIndex = index
+                        }
+                    }
+                    val instruction = maneuver.optString("instruction").ifBlank { "Pokračuj podle trasy" }
+                    parsedManeuvers.add(NavManeuver(instruction, nearestIndex))
+                }
+            }
+            if (points.size < 2) throw IllegalStateException("Mapbox nevrátil použitelnou geometrii trasy.")
+            val km = route.optDouble("distance", 0.0) / 1000.0
+            val minutes = (route.optDouble("duration", 0.0) / 60.0).roundToInt()
+            return Triple(points, "Mapbox • \${"%.1f".format(Locale("cs", "CZ"), km)} km • přibližně $minutes min • \${locations.size - 2} zastávek • omezení dle dostupných mapových dat", parsedManeuvers)
         } finally { connection.disconnect() }
     }
 
@@ -719,5 +765,5 @@ class NavigationActivity : Activity() {
     override fun onStop() { if (::mapView.isInitialized) mapView.onStop(); super.onStop() }
     override fun onLowMemory() { super.onLowMemory(); if (::mapView.isInitialized) mapView.onLowMemory() }
     override fun onSaveInstanceState(outState: Bundle) { if (::mapView.isInitialized) mapView.onSaveInstanceState(outState); super.onSaveInstanceState(outState) }
-    override fun onDestroy() { stopNavigationUpdates(); if (::mapView.isInitialized) mapView.onDestroy(); super.onDestroy() }
+    override fun onDestroy() { stopNavigationUpdates(); textToSpeech?.stop(); textToSpeech?.shutdown(); if (::mapView.isInitialized) mapView.onDestroy(); super.onDestroy() }
 }
