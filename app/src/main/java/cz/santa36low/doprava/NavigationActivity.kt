@@ -12,8 +12,6 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -54,7 +52,6 @@ class NavigationActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var previewButton: Button
     private lateinit var navigateButton: Button
-    private lateinit var routePreference: RadioGroup
     private lateinit var progress: ProgressBar
     private lateinit var guidanceText: TextView
     private val stopInputs = mutableListOf<EditText>()
@@ -65,7 +62,6 @@ class NavigationActivity : Activity() {
     private var routePoints: List<LatLng> = emptyList()
     private var mapReady = false
     private var routeSummary = ""
-    private var preferMainRoads = true
     private var navigationStarted = false
     private var maneuvers: List<NavManeuver> = emptyList()
     private var isRecalculating = false
@@ -174,29 +170,6 @@ class NavigationActivity : Activity() {
             text = "+ Přidat zastávku"
             setOnClickListener { addStopField() }
         })
-        val optionsLabel = TextView(this).apply {
-            text = "Typ trasy"
-            textSize = 13f
-            setTextColor(Color.rgb(70, 85, 100))
-            setPadding(2, 6, 2, 0)
-        }
-        panel.addView(optionsLabel)
-        routePreference = RadioGroup(this).apply {
-            orientation = RadioGroup.VERTICAL
-            val main = RadioButton(this@NavigationActivity).apply {
-                id = View.generateViewId()
-                text = "Upřednostňovat hlavní komunikace"
-                isChecked = true
-            }
-            val balanced = RadioButton(this@NavigationActivity).apply {
-                id = View.generateViewId()
-                text = "Vyvážená trasa"
-            }
-            addView(main)
-            addView(balanced)
-            setOnCheckedChangeListener { _, checked -> preferMainRoads = checked == main.id }
-        }
-        panel.addView(routePreference)
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
