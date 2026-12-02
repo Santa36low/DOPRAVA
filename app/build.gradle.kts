@@ -4,6 +4,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.gms.google-services")
 }
+val mapboxPublicToken = System.getenv("MAPBOX_PUBLIC_TOKEN").orEmpty().replace("\\", "\\\\").replace("\"", "\\\"")
+
 android {
     namespace = "cz.santa36low.doprava"
     compileSdk = 35
@@ -13,7 +15,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
-        buildConfigField("String", "MAPBOX_PUBLIC_TOKEN", "\"${System.getenv("MAPBOX_PUBLIC_TOKEN") ?: ""}\"")
+        buildConfigField("String", "MAPBOX_PUBLIC_TOKEN", "\"$mapboxPublicToken\"")
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
