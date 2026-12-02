@@ -1,4 +1,4 @@
-name: Android build
+name: Android build # retry build after Kotlin fixes
 on:
   push:
     branches: [ main ]
