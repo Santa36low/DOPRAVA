@@ -153,7 +153,7 @@ class NavigationActivity : Activity() {
             setOnClickListener { finish() }
         })
         top.addView(titleRow)
-        guidanceText = label("Připraveno k jízdě", 25f, white, true).apply {
+        guidanceText = label("", 25f, white, true).apply {
             gravity = Gravity.CENTER
             setPadding(16, 16, 16, 8)
             setBackgroundColor(Color.TRANSPARENT)
