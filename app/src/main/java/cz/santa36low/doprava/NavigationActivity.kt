@@ -142,6 +142,11 @@ class NavigationActivity : Activity() {
             setOnClickListener { finish() }
         })
         top.addView(titleRow)
+        guidanceText = label("Připraveno k jízdě", 18f, white, true).apply {
+            setPadding(12, 9, 12, 9)
+            setBackgroundColor(Color.rgb(27, 105, 175))
+        }
+        top.addView(guidanceText, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
 
         destinationInput = field("Kam jedeme? Adresa, město nebo firma").apply {
             textSize = 16f
@@ -241,10 +246,6 @@ class NavigationActivity : Activity() {
         })
 
         val bottom = panel(Color.rgb(13, 23, 38))
-        guidanceText = label("Připraveno k jízdě", 18f, white, true).apply {
-            setPadding(2, 2, 2, 8)
-        }
-        bottom.addView(guidanceText)
         statusText = label("Zjišťuji polohu a načítám vybrané vozidlo…", 12f, muted)
         bottom.addView(statusText)
         tripSummaryText = label("Zadej cíl a vyhledej trasu", 15f, white, true)
