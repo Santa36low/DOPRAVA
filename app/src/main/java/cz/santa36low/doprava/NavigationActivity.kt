@@ -473,7 +473,6 @@ class NavigationActivity : Activity() {
             destinationInput.error = "Zadej cíl cesty"
             return
         }
-        val useTruckProfile = vehicleHeight > 0 && vehicleWidth > 0 && vehicleWeight > 0
         val startText = if (forceCurrentStart) "" else startInput.text.toString().trim()
         val stopTexts = stopInputs.map { it.text.toString().trim() }.filter { it.isNotBlank() }
         previewButton.isEnabled = false
@@ -672,6 +671,7 @@ class NavigationActivity : Activity() {
     }
 
     private fun requestTruckRoute(locations: List<Pair<Double, Double>>): Triple<List<LatLng>, String, List<NavManeuver>> {
+        val useTruckProfile = vehicleHeight > 0 && vehicleWidth > 0 && vehicleWeight > 0
         if (locations.size > 25) throw IllegalArgumentException("Valhalla podporuje nejvýše 25 bodů v jedné trase.")
 
         // Veřejný FOSSGIS server: trasu počítáme jen na výslovný požadavek
@@ -691,7 +691,7 @@ class NavigationActivity : Activity() {
         val payload = JSONObject()
             .put("locations", points)
             .put("costing", costing)
-            .put("units", "kilometers")
+            .put("units", "km")
             .put("language", "cs-CZ")
             .put("shape_format", "polyline6")
             .put("directions_type", "instructions")
