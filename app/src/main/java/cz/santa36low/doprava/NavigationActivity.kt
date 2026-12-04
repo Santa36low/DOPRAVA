@@ -63,6 +63,10 @@ class NavigationActivity : Activity() {
     private lateinit var progress: ProgressBar
     private lateinit var guidanceText: TextView
     private lateinit var locationArrow: TextView
+    private lateinit var tripSummaryText: TextView
+    private var routeDistanceKm = 0.0
+    private var routeDurationMinutes = 0
+    private var startAfterRoute = false
     private val stopInputs = mutableListOf<EditText>()
     private var currentLocation: Location? = null
     private var vehicleHeight = 0.0
@@ -243,6 +247,8 @@ class NavigationActivity : Activity() {
         bottom.addView(guidanceText)
         statusText = label("Zjišťuji polohu a načítám vybrané vozidlo…", 12f, muted)
         bottom.addView(statusText)
+        tripSummaryText = label("Zadej cíl a vyhledej trasu", 15f, white, true)
+        bottom.addView(tripSummaryText)
         val bottomActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         bottomActions.addView(Button(this).apply {
             text = "⌕"; textSize = 30f; contentDescription = "Vyhledat místo"
@@ -552,6 +558,10 @@ class NavigationActivity : Activity() {
                     rememberRecentDestination(destination)
                     routeSummary = route.second
                     maneuvers = route.third
+                    val summaryMatch = Regex("([0-9]+[,.]?[0-9]*) km.*?([0-9]+) min").find(routeSummary)
+                    routeDistanceKm = summaryMatch?.groupValues?.get(1)?.replace(',', '.')?.toDoubleOrNull() ?: 0.0
+                    routeDurationMinutes = summaryMatch?.groupValues?.get(2)?.toIntOrNull() ?: 0
+                    tripSummaryText.text = routeSummary
                     currentManeuverIndex = 0
                     if (!forceCurrentStart) navigationStarted = false
                     isRecalculating = false
@@ -561,6 +571,10 @@ class NavigationActivity : Activity() {
                     navigateButton.text = if (navigationStarted) "Ukončit navigaci" else "Navigovat"
                     progress.visibility = View.GONE
                     if (mapReady) drawRoute()
+                    if (startAfterRoute) {
+                        startAfterRoute = false
+                        startNavigationMode()
+                    }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -753,6 +767,7 @@ class NavigationActivity : Activity() {
                                             .setTitle(labels[which])
                                             .setItems(arrayOf("Navigovat", "Naplánovat trasu")) { _, action ->
                                                 startInput.setText("")
+                                                startAfterRoute = action == 0
                                                 calculateRoute()
                                             }.show()
                                     }
