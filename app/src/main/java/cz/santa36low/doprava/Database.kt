@@ -304,6 +304,102 @@ class Database(context: Context) : SQLiteOpenHelper(context, "doprava.db", null,
             while (c.moveToNext()) add(RoutePoint(c.getLong(0), c.getDouble(1), c.getDouble(2)))
         } }
 
+    fun allActivities(): List<ActivityRecord> = readableDatabase.rawQuery(
+        "SELECT id,type,start_time,end_time,note,start_lat,start_lon,end_lat,end_lon,start_place,end_place,company FROM activities ORDER BY start_time",
+        null
+    ).use { c -> buildList { while (c.moveToNext()) add(readActivity(c)) } }
+
+    /**
+     * Import jedné činnosti z cloudu bez mazání místních dat.
+     * Stejné záznamy sloučí podle ID a času; při kolizi ID jiné činnosti
+     * vytvoří nové lokální ID. Trasy a pauzy se přidávají bez duplicit.
+     */
+    fun mergeCloudActivity(
+        cloud: ActivityRecord,
+        route: List<RoutePoint>,
+        cloudPauses: List<PauseRecord>
+    ) {
+        val database = writableDatabase
+        database.beginTransaction()
+        try {
+            val existing = activity(cloud.id)
+            val localId = if (existing == null) {
+                val values = ContentValues().apply {
+                    put("id", cloud.id); put("type", cloud.type); put("start_time", cloud.start)
+                    if (cloud.end == null) putNull("end_time") else put("end_time", cloud.end)
+                    put("note", cloud.note)
+                    cloud.startLat?.let { put("start_lat", it) }
+                    cloud.startLon?.let { put("start_lon", it) }
+                    cloud.endLat?.let { put("end_lat", it) }
+                    cloud.endLon?.let { put("end_lon", it) }
+                    cloud.startPlace?.let { put("start_place", it) }
+                    cloud.endPlace?.let { put("end_place", it) }
+                    cloud.company?.let { put("company", it) }
+                }
+                database.insertOrThrow("activities", null, values)
+            } else if (existing.type == cloud.type && existing.start == cloud.start) {
+                // Zachovej místní metadata; chybějící cloudová místa pouze doplň.
+                val values = ContentValues().apply {
+                    if (existing.end == null && cloud.end != null) put("end_time", cloud.end)
+                    if (existing.note.isBlank() && cloud.note.isNotBlank()) put("note", cloud.note)
+                    if (existing.startPlace.isNullOrBlank() && !cloud.startPlace.isNullOrBlank()) put("start_place", cloud.startPlace)
+                    if (existing.endPlace.isNullOrBlank() && !cloud.endPlace.isNullOrBlank()) put("end_place", cloud.endPlace)
+                    if (existing.company.isNullOrBlank() && !cloud.company.isNullOrBlank()) put("company", cloud.company)
+                    if (existing.startLat == null && cloud.startLat != null) put("start_lat", cloud.startLat)
+                    if (existing.startLon == null && cloud.startLon != null) put("start_lon", cloud.startLon)
+                    if (existing.endLat == null && cloud.endLat != null) put("end_lat", cloud.endLat)
+                    if (existing.endLon == null && cloud.endLon != null) put("end_lon", cloud.endLon)
+                }
+                if (values.size() > 0) database.update("activities", values, "id=?", arrayOf(cloud.id.toString()))
+                cloud.id
+            } else {
+                val values = ContentValues().apply {
+                    put("type", cloud.type); put("start_time", cloud.start)
+                    if (cloud.end == null) putNull("end_time") else put("end_time", cloud.end)
+                    put("note", cloud.note)
+                    cloud.startLat?.let { put("start_lat", it) }
+                    cloud.startLon?.let { put("start_lon", it) }
+                    cloud.endLat?.let { put("end_lat", it) }
+                    cloud.endLon?.let { put("end_lon", it) }
+                    cloud.startPlace?.let { put("start_place", it) }
+                    cloud.endPlace?.let { put("end_place", it) }
+                    cloud.company?.let { put("company", it) }
+                }
+                database.insertOrThrow("activities", null, values)
+            }
+
+            route.forEach { point ->
+                val exists = database.rawQuery(
+                    "SELECT 1 FROM route_points WHERE activity_id=? AND time=? AND lat=? AND lon=? LIMIT 1",
+                    arrayOf(localId.toString(), point.time.toString(), point.latitude.toString(), point.longitude.toString())
+                ).use { it.moveToFirst() }
+                if (!exists) {
+                    val values = ContentValues().apply {
+                        put("activity_id", localId); put("time", point.time)
+                        put("lat", point.latitude); put("lon", point.longitude)
+                    }
+                    database.insert("route_points", null, values)
+                }
+            }
+            cloudPauses.forEach { pause ->
+                val exists = database.rawQuery(
+                    "SELECT 1 FROM pauses WHERE activity_id=? AND start_time=? AND end_time IS ? LIMIT 1",
+                    arrayOf(localId.toString(), pause.start.toString(), pause.end?.toString())
+                ).use { it.moveToFirst() }
+                if (!exists) {
+                    val values = ContentValues().apply {
+                        put("activity_id", localId); put("start_time", pause.start)
+                        if (pause.end == null) putNull("end_time") else put("end_time", pause.end)
+                    }
+                    database.insert("pauses", null, values)
+                }
+            }
+            database.setTransactionSuccessful()
+        } finally {
+            database.endTransaction()
+        }
+    }
+
     fun routeDistanceKm(activityId: Long): Double {
         val points = routePoints(activityId)
         if (points.size < 2) return 0.0
