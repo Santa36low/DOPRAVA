@@ -64,6 +64,10 @@ class NavigationActivity : Activity() {
     private lateinit var guidanceText: TextView
     private lateinit var locationArrow: TextView
     private lateinit var tripSummaryText: TextView
+    private lateinit var currentSpeedText: TextView
+    private lateinit var speedLimitText: TextView
+    private var lastSpeedLimitLookupAt = 0L
+    private var lastSpeedLimitLocation: Pair<Double, Double>? = null
     private var routeDistanceKm = 0.0
     private var routeDurationMinutes = 0
     private var startAfterRoute = false
@@ -274,6 +278,43 @@ class NavigationActivity : Activity() {
             setMargins(12, 0, 12, 12)
         }
         root.addView(bottom, bottomParams)
+        val speedPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(12, 8, 12, 8)
+            setBackgroundColor(Color.rgb(13, 23, 38))
+            elevation = 14f
+        }
+        val currentSpeedBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(8, 2, 8, 2)
+        }
+        currentSpeedText = label("0", 27f, white, true)
+        currentSpeedBox.addView(currentSpeedText)
+        currentSpeedBox.addView(label("km/h", 11f, muted))
+        speedPanel.addView(currentSpeedBox, LinearLayout.LayoutParams(66, -2))
+        speedPanel.addView(View(this).apply { setBackgroundColor(Color.rgb(74, 91, 112)) },
+            LinearLayout.LayoutParams(1, 42).apply { leftMargin = 8; rightMargin = 8 })
+        val limitBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(8, 2, 8, 2)
+        }
+        speedLimitText = label("--", 25f, Color.rgb(255, 215, 65), true)
+        limitBox.addView(speedLimitText)
+        limitBox.addView(label("limit km/h", 10f, muted))
+        speedPanel.addView(limitBox, LinearLayout.LayoutParams(70, -2))
+        root.addView(speedPanel, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply {
+            leftMargin = 16
+            bottomMargin = 220
+        })
+        val speedPanelRef = speedPanel
+        bottom.post {
+            val lp = speedPanelRef.layoutParams as FrameLayout.LayoutParams
+            lp.bottomMargin = bottom.height + 24
+            speedPanelRef.layoutParams = lp
+        }
         locationArrow = TextView(this).apply {
             text = "▲"; textSize = 44f; gravity = Gravity.CENTER
             setTextColor(Color.rgb(0, 190, 235)); setShadowLayer(5f, 0f, 2f, Color.BLACK)
@@ -624,6 +665,7 @@ class NavigationActivity : Activity() {
             override fun onLocationResult(result: LocationResult) {
                 val location = result.lastLocation ?: return
                 currentLocation = location
+                updateSpeedDisplay(location)
                 if (!navigationStarted || routePoints.isEmpty()) return
                 updateGuidance(location)
                 val distanceToRoute = distanceToRouteMeters(location)
@@ -684,6 +726,54 @@ class NavigationActivity : Activity() {
             if (result[0] < best) best = result[0]
         }
         return best
+    }
+
+    private fun updateSpeedDisplay(location: Location) {
+        if (!::currentSpeedText.isInitialized || !::speedLimitText.isInitialized) return
+        val speedKmh = if (location.hasSpeed()) (location.speed * 3.6f).roundToInt().coerceAtLeast(0) else 0
+        currentSpeedText.text = speedKmh.toString()
+        val now = System.currentTimeMillis()
+        val previous = lastSpeedLimitLocation
+        val movedEnough = previous == null || run {
+            val distance = FloatArray(1)
+            Location.distanceBetween(previous.first, previous.second, location.latitude, location.longitude, distance)
+            distance[0] >= 60f
+        }
+        if (now - lastSpeedLimitLookupAt < 30000L || !movedEnough) return
+        lastSpeedLimitLookupAt = now
+        lastSpeedLimitLocation = location.latitude to location.longitude
+        thread {
+            try {
+                val query = "[out:json];way(around:35," + location.latitude + "," + location.longitude + ")[maxspeed];out tags center 1;"
+                val encoded = URLEncoder.encode(query, "UTF-8")
+                val connection = URL("https://overpass-api.de/api/interpreter?data=" + encoded).openConnection() as HttpURLConnection
+                connection.connectTimeout = 10000
+                connection.readTimeout = 12000
+                val json = try {
+                    connection.setRequestProperty("User-Agent", "Doprava-Android/1.0 (github.com/Santa36low/DOPRAVA)")
+                    JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                } finally { connection.disconnect() }
+                val elements = json.optJSONArray("elements")
+                var limit: Int? = null
+                if (elements != null) {
+                    for (i in 0 until elements.length()) {
+                        val tags = elements.optJSONObject(i)?.optJSONObject("tags") ?: continue
+                        val raw = tags.optString("maxspeed")
+                        val number = Regex("\\d+").find(raw)?.value?.toIntOrNull()
+                        if (number != null) {
+                            limit = if (raw.contains("mph", true)) (number * 1.60934).roundToInt() else number
+                            break
+                        }
+                    }
+                }
+                runOnUiThread {
+                    if (limit != null) speedLimitText.text = limit.toString()
+                    else speedLimitText.text = "--"
+                }
+            } catch (_: Exception) {
+                runOnUiThread { speedLimitText.text = "--" }
+            }
+        }
     }
 
     private fun updateGuidance(location: Location?) {
