@@ -809,5 +809,5 @@ class NavigationActivity : Activity() {
     override fun onStop() { if (::mapView.isInitialized) mapView.onStop(); super.onStop() }
     override fun onLowMemory() { super.onLowMemory(); if (::mapView.isInitialized) mapView.onLowMemory() }
     override fun onSaveInstanceState(outState: Bundle) { if (::mapView.isInitialized) mapView.onSaveInstanceState(outState); super.onSaveInstanceState(outState) }
-    override fun onDestroy() { stopNavigationUpdates(); textToSpeech?.stop(); textToSpeech?.shutdown(); if (::mapView.isInitialized) mapView.onDestroy(); super.onDestroy() }
+    override fun onDestroy() { stopNavigationUpdates(); if (::mapView.isInitialized) mapView.onDestroy(); super.onDestroy() }
 }
