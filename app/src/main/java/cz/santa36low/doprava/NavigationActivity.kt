@@ -36,7 +36,6 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
-import android.speech.tts.TextToSpeech
 import java.util.Locale
 import java.net.HttpURLConnection
 import java.net.URLEncoder
@@ -77,17 +76,11 @@ class NavigationActivity : Activity() {
     private var lastRerouteAt = 0L
     private var currentManeuverIndex = 0
     private var locationCallback: LocationCallback? = null
-    private var textToSpeech: TextToSpeech? = null
-    private var ttsReady = false
     private var navigation3D = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         MapLibre.getInstance(this)
-        textToSpeech = TextToSpeech(this) { status ->
-            ttsReady = status == TextToSpeech.SUCCESS
-            if (ttsReady) textToSpeech?.language = Locale("cs", "CZ")
-        }
         buildLayout()
         mapView.onCreate(savedInstanceState)
         mapView.getMapAsync { map ->
@@ -518,7 +511,7 @@ class NavigationActivity : Activity() {
     private fun startNavigationMode() {
         if (routePoints.isEmpty()) return
         navigationStarted = true
-        setNavigationCamera(true)
+        setNavigationCamera(false)
         navigateButton.text = "Ukončit navigaci"
         navigateButton.isEnabled = true
         navigateButton.setOnClickListener {
@@ -624,10 +617,6 @@ class NavigationActivity : Activity() {
         val previousManeuverIndex = currentManeuverIndex
         while (currentManeuverIndex < maneuvers.lastIndex &&
             nearestIndex > maneuvers[currentManeuverIndex].endPointIndex) currentManeuverIndex++
-        if (navigationStarted && currentManeuverIndex != previousManeuverIndex) {
-            val spoken = maneuvers.getOrNull(currentManeuverIndex)?.instruction
-            if (!spoken.isNullOrBlank() && ttsReady) textToSpeech?.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "nav-step-$currentManeuverIndex")
-        }
         val next = maneuvers.getOrNull(currentManeuverIndex)
         guidanceText.text = if (next != null) {
             "DALŠÍ POKYN\n${next.instruction}\n\nVzdálenost od trasy: ${nearestDistance.roundToInt()} m"
