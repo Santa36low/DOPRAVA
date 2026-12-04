@@ -45,6 +45,56 @@ object CloudActivitySync {
         })
     }
 
+    data class DownloadedActivity(
+        val activity: ActivityRecord,
+        val route: List<Database.RoutePoint>,
+        val pauses: List<Database.PauseRecord>
+    )
+
+    /** Načte všechny činnosti účtu včetně kompletních GPS tras a pauz. */
+    fun downloadAll(uid: String): List<DownloadedActivity> {
+        require(uid.isNotBlank()) { "Řidič není přihlášen." }
+        val collection = FirebaseFirestore.getInstance()
+            .collection("users").document(uid).collection("activities")
+        val documents = Tasks.await(collection.get()).documents
+        return documents.mapNotNull { document ->
+            val start = document.getLong("start") ?: return@mapNotNull null
+            val id = document.getLong("localId") ?: document.id.toLongOrNull() ?: return@mapNotNull null
+            val activity = ActivityRecord(
+                id = id,
+                type = document.getString("type") ?: "Jízda",
+                start = start,
+                end = document.getLong("end"),
+                note = document.getString("note") ?: "",
+                startLat = document.getDouble("startLat"),
+                startLon = document.getDouble("startLon"),
+                endLat = document.getDouble("endLat"),
+                endLon = document.getDouble("endLon"),
+                startPlace = document.getString("startPlace"),
+                endPlace = document.getString("endPlace"),
+                company = document.getString("company")
+            )
+            val routeDocs = Tasks.await(document.reference.collection("routePoints").get()).documents
+            val route = routeDocs.mapNotNull { point ->
+                val time = point.getLong("time") ?: return@mapNotNull null
+                val lat = point.getDouble("latitude") ?: return@mapNotNull null
+                val lon = point.getDouble("longitude") ?: return@mapNotNull null
+                Database.RoutePoint(time, lat, lon)
+            }.sortedBy { it.time }
+            val pauseDocs = Tasks.await(document.reference.collection("pauses").get()).documents
+            val pauses = pauseDocs.mapNotNull { pause ->
+                val pauseStart = pause.getLong("start") ?: return@mapNotNull null
+                Database.PauseRecord(
+                    id = pause.getLong("localId") ?: 0L,
+                    activityId = id,
+                    start = pauseStart,
+                    end = pause.getLong("end")
+                )
+            }.sortedBy { it.start }
+            DownloadedActivity(activity, route, pauses)
+        }
+    }
+
     fun delete(uid: String, activityId: Long) {
         require(uid.isNotBlank()) { "Řidič není přihlášen." }
         val ref = activityRef(uid, activityId)
