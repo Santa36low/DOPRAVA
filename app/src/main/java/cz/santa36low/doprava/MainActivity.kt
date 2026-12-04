@@ -209,6 +209,49 @@ class MainActivity : ComponentActivity() {
             onDispose { firebaseAuth.removeAuthStateListener(listener) }
         }
 
+        // Po přihlášení nejprve stáhni historii z cloudu a bezpečně ji slouč,
+        // potom odešli místní záznamy, které mohly vzniknout offline / bez přihlášení.
+        LaunchedEffect(currentUser?.uid) {
+            val uid = currentUser?.uid
+            if (uid != null) {
+                Thread {
+                    try {
+                        val localDb = db
+                        val remoteActivities = CloudActivitySync.downloadAll(uid)
+                        remoteActivities.forEach { item ->
+                            localDb.mergeCloudActivity(item.activity, item.route, item.pauses)
+                        }
+                        localDb.allActivities().forEach { record ->
+                            CloudActivitySync.upsert(
+                                uid,
+                                record,
+                                localDb.routePoints(record.id),
+                                localDb.pausesForActivity(record.id)
+                            )
+                        }
+                        runOnUiThread {
+                            active = db.active()
+                            history = db.history()
+                            pause = db.activePause()
+                            android.widget.Toast.makeText(
+                                this@MainActivity,
+                                "Historie a GPS trasy byly synchronizovány.",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            android.widget.Toast.makeText(
+                                this@MainActivity,
+                                "Načtení historie z cloudu selhalo: ${e.cause?.localizedMessage ?: e.localizedMessage ?: "chyba"}. Místní data zůstala zachována.",
+                                android.widget.Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }.start()
+            }
+        }
+
         LaunchedEffect(Unit) {
             while (true) {
                 tick = System.currentTimeMillis()
@@ -385,6 +428,8 @@ class MainActivity : ComponentActivity() {
                     pendingNoteAction = { note ->
                         if (current.type != "Pauza" && lat != null && lon != null) db.addRoutePoint(current.id, lat, lon)
                         db.finish(current.id, lat, lon, null, companyName, endedAt, note)
+                        // Zastav GPS službu před načtením bodů pro cloud, ať se poslední body neztratí.
+                        stopService(Intent(this@MainActivity, RouteTrackingService::class.java))
                         syncActivityToCloud(current.id)
                         if (lat != null && lon != null) {
                             Thread {
