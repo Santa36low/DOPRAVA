@@ -65,6 +65,7 @@ class NavigationActivity : Activity() {
     private lateinit var nextGuidanceText: TextView
     private lateinit var locationArrow: TextView
     private lateinit var tripSummaryText: TextView
+    private lateinit var tripDetailsText: TextView
     private lateinit var currentSpeedText: TextView
     private lateinit var speedLimitText: TextView
     private lateinit var navigationSearchViews: List<View>
@@ -143,7 +144,7 @@ class NavigationActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        titleRow.addView(label("DOPRAVA", 15f, white, true), LinearLayout.LayoutParams(0, -2, 1f))
+        titleRow.addView(label("", 15f, white, true), LinearLayout.LayoutParams(0, -2, 1f))
         titleRow.addView(Button(this).apply {
             text = "×"
             textSize = 22f
@@ -235,6 +236,7 @@ class NavigationActivity : Activity() {
         planRow.addView(progress, LinearLayout.LayoutParams(38, 38))
         top.addView(planRow)
         navigationSearchViews = listOf(titleRow, destinationInput, categories, planner, planRow)
+        navigationSearchViews.forEach { it.visibility = View.GONE }
         val topParams = FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
             setMargins(0, 0, 0, 0)
         }
@@ -276,7 +278,7 @@ class NavigationActivity : Activity() {
         statusText.visibility = View.GONE
         bottom.addView(statusText)
         val searchButton = Button(this).apply {
-            text = "⌕"; textSize = 30f; contentDescription = "Vyhledat místo"
+            text = "⌕"; textSize = 34f; contentDescription = "Vyhledat místo"
             setTextColor(Color.rgb(65, 70, 78)); setBackgroundColor(Color.rgb(242, 244, 247))
             setOnClickListener { showDestinationSearch() }
         }
@@ -287,6 +289,8 @@ class NavigationActivity : Activity() {
         }
         tripSummaryText = label("—:—", 27f, Color.rgb(25, 28, 33), true).apply { gravity = Gravity.CENTER }
         summaryColumn.addView(tripSummaryText)
+        tripDetailsText = label("— h  •  — km", 18f, Color.rgb(55, 60, 68)).apply { gravity = Gravity.CENTER }
+        summaryColumn.addView(tripDetailsText)
         bottom.addView(summaryColumn, LinearLayout.LayoutParams(0, -2, 1f))
         navigateButton = Button(this).apply {
             text = "ZAHÁJIT NAVIGACI"
@@ -337,7 +341,16 @@ class NavigationActivity : Activity() {
         val speedPanelRef = speedPanel
         bottom.post {
             val lp = speedPanelRef.layoutParams as FrameLayout.LayoutParams
-            lp.bottomMargin = bottom.height + 24
+            val bottomLp = bottom.layoutParams as FrameLayout.LayoutParams
+            lp.bottomMargin = bottom.height + bottomLp.bottomMargin + 14
+            lp.leftMargin = bottomLp.leftMargin + 12
+            speedPanelRef.layoutParams = lp
+        }
+        bottom.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val lp = speedPanelRef.layoutParams as FrameLayout.LayoutParams
+            val bottomLp = bottom.layoutParams as FrameLayout.LayoutParams
+            lp.bottomMargin = bottom.height + bottomLp.bottomMargin + 14
+            lp.leftMargin = bottomLp.leftMargin + 12
             speedPanelRef.layoutParams = lp
         }
         locationArrow = TextView(this).apply {
@@ -628,7 +641,7 @@ class NavigationActivity : Activity() {
                     val summaryMatch = Regex("([0-9]+[,.]?[0-9]*) km.*?([0-9]+) min").find(routeSummary)
                     routeDistanceKm = summaryMatch?.groupValues?.get(1)?.replace(',', '.')?.toDoubleOrNull() ?: 0.0
                     routeDurationMinutes = summaryMatch?.groupValues?.get(2)?.toIntOrNull() ?: 0
-                    tripSummaryText.text = routeSummary
+                    updateTripSummary()
                     currentManeuverIndex = 0
                     if (!forceCurrentStart) navigationStarted = false
                     isRecalculating = false
@@ -675,8 +688,8 @@ class NavigationActivity : Activity() {
             stopNavigationUpdates()
             navigationStarted = false
             navigateButton.visibility = View.VISIBLE
-            navigationSearchViews.forEach { it.visibility = View.VISIBLE }
-            navigationStatus.visibility = View.VISIBLE
+            navigationSearchViews.forEach { it.visibility = View.GONE }
+            navigationStatus.visibility = View.GONE
             navigationStartButton.visibility = View.VISIBLE
             navigationBottom.setBackgroundColor(Color.rgb(13, 23, 38))
             tripSummaryText.setTextColor(Color.WHITE)
@@ -817,6 +830,20 @@ class NavigationActivity : Activity() {
         }
     }
 
+    private fun updateTripSummary() {
+        if (!::tripSummaryText.isInitialized || !::tripDetailsText.isInitialized) return
+        if (routeDurationMinutes <= 0 || routeDistanceKm <= 0.0) {
+            tripSummaryText.text = "—:—"
+            tripDetailsText.text = "— h  •  — km"
+            return
+        }
+        val arrival = java.text.SimpleDateFormat("H:mm", Locale("cs", "CZ")).format(java.util.Date(System.currentTimeMillis() + routeDurationMinutes * 60_000L))
+        val hours = routeDurationMinutes / 60
+        val minutes = routeDurationMinutes % 60
+        val duration = if (hours > 0) "${hours}:${minutes.toString().padStart(2, '0')} h" else "${minutes} min"
+        tripSummaryText.text = arrival
+        tripDetailsText.text = "$duration  •  ${"%.0f".format(Locale("cs", "CZ"), routeDistanceKm)} km"
+    }
     private fun updateGuidance(location: Location?) {
         if (location == null || routePoints.isEmpty()) return
         var nearestIndex = 0
