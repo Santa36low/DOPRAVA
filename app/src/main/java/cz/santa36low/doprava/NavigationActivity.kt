@@ -85,7 +85,7 @@ class NavigationActivity : Activity() {
         mapView.onCreate(savedInstanceState)
         mapView.getMapAsync { map ->
             // Vector map podklad je ostrejsi pri priblizovani a nezavisi na Mapbox raster tiles.
-            map.setStyle("https://tiles.openfreemap.org/styles/liberty") {
+            map.setStyle("https://tiles.openfreemap.org/styles/dark") {
                 mapReady = true
                 map.uiSettings.isLogoEnabled = true
                 map.uiSettings.isCompassEnabled = true
@@ -100,114 +100,164 @@ class NavigationActivity : Activity() {
     }
 
     private fun buildLayout() {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(241, 245, 249))
-        }
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(16, 12, 16, 10)
-            setBackgroundColor(Color.WHITE)
-        }
-        val header = LinearLayout(this).apply {
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(12, 20, 32)) }
+        mapView = MapView(this)
+        root.addView(mapView, FrameLayout.LayoutParams(-1, -1))
+
+        fun panel(background: Int = Color.rgb(19, 30, 47)): LinearLayout =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(14, 12, 14, 12)
+                setBackgroundColor(background)
+                elevation = 12f
+            }
+
+        fun label(text: String, size: Float, color: Int, bold: Boolean = false) =
+            TextView(this).apply {
+                this.text = text
+                textSize = size
+                setTextColor(color)
+                if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }
+
+        val white = Color.WHITE
+        val muted = Color.rgb(174, 190, 210)
+        val blue = Color.rgb(35, 126, 238)
+        val top = panel()
+        val titleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        header.addView(TextView(this).apply {
-            text = "Kamionová navigace"
-            textSize = 21f
-            setTextColor(Color.rgb(20, 54, 86))
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(Button(this).apply {
-            text = "Zavřít"
+        titleRow.addView(label("DOPRAVA", 15f, white, true), LinearLayout.LayoutParams(0, -2, 1f))
+        titleRow.addView(Button(this).apply {
+            text = "×"
+            textSize = 22f
+            setTextColor(white)
+            setBackgroundColor(Color.TRANSPARENT)
             setOnClickListener { finish() }
         })
-        panel.addView(header)
-        startInput = field("Odkud – prázdné = moje poloha")
-        panel.addView(startInput)
-        destinationInput = field("Kam chceš jet?")
-        panel.addView(destinationInput)
-        val placeActions = LinearLayout(this).apply {
+        top.addView(titleRow)
+
+        destinationInput = field("Kam jedeme? Adresa, město nebo firma").apply {
+            textSize = 16f
+            setSingleLine(true)
+            setTextColor(white)
+            setHintTextColor(muted)
+            setPadding(14, 10, 14, 10)
+            setBackgroundColor(Color.rgb(37, 52, 73))
+        }
+        top.addView(destinationInput, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8 })
+
+        val categories = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        placeActions.addView(Button(this).apply {
-            text = "☆ Uložit cíl"
+        listOf("⛽ Palivo", "P Parkování", "☕ Odpočívadla", "🍴 Jídlo").forEach { text ->
+            categories.addView(Button(this).apply {
+                this.text = text
+                textSize = 11f
+                isAllCaps = false
+                setTextColor(white)
+                setBackgroundColor(Color.rgb(42, 59, 82))
+                setOnClickListener { searchPlacesAlongRoute() }
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = 4 })
+        }
+        top.addView(categories)
+
+        val planner = panel(Color.rgb(27, 41, 61)).apply { visibility = View.GONE }
+        startInput = field("Odkud – prázdné = moje poloha").apply {
+            setTextColor(white); setHintTextColor(muted); setBackgroundColor(Color.rgb(42, 58, 80))
+        }
+        planner.addView(startInput)
+        stopsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        planner.addView(stopsContainer)
+        val plannerActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        plannerActions.addView(Button(this).apply {
+            text = "+ Zastávka"; isAllCaps = false
+            setOnClickListener { addStopField() }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        plannerActions.addView(Button(this).apply {
+            text = "☆ Uložit cíl"; isAllCaps = false
             setOnClickListener { saveFavoriteDestination() }
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        placeActions.addView(Button(this).apply {
-            text = "Oblíbené / nedávné"
+        planner.addView(plannerActions)
+        planner.addView(Button(this).apply {
+            text = "Oblíbené a nedávné"; isAllCaps = false
             setOnClickListener { showSavedPlaces() }
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        panel.addView(placeActions)
-        panel.addView(Button(this).apply {
-            text = "Najít místa podél trasy"
-            setOnClickListener { searchPlacesAlongRoute() }
         })
-        stopsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        panel.addView(stopsContainer)
-        panel.addView(Button(this).apply {
-            text = "+ Přidat zastávku"
-            setOnClickListener { addStopField() }
-        })
-        val actions = LinearLayout(this).apply {
+        top.addView(planner)
+
+        val planRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        planRow.addView(Button(this).apply {
+            text = "Plánovat"; isAllCaps = false
+            setTextColor(white); setBackgroundColor(blue)
+            setOnClickListener {
+                planner.visibility = if (planner.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
         previewButton = Button(this).apply {
-            text = "Zobrazit trasu"
+            text = "Najít trasu"; isAllCaps = false
+            setTextColor(white); setBackgroundColor(blue)
             setOnClickListener { calculateRoute() }
         }
-        actions.addView(previewButton, LinearLayout.LayoutParams(0, -2, 1f))
+        planRow.addView(previewButton, LinearLayout.LayoutParams(0, -2, 1f))
         progress = ProgressBar(this).apply { visibility = View.GONE }
-        actions.addView(progress, LinearLayout.LayoutParams(44, 44))
-        panel.addView(actions)
-        navigateButton = Button(this).apply {
-            text = "Navigovat"
-            isEnabled = false
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.rgb(22, 145, 85))
-            setOnClickListener { startNavigationMode() }
+        planRow.addView(progress, LinearLayout.LayoutParams(38, 38))
+        top.addView(planRow)
+        val topParams = FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
+            setMargins(12, 12, 12, 0)
         }
-        panel.addView(navigateButton, LinearLayout.LayoutParams(-1, -2))
-        statusText = TextView(this).apply {
-            text = "Zjišťuji polohu a načítám parametry vybraného vozidla…"
-            textSize = 12f
-            setTextColor(Color.DKGRAY)
-            setPadding(3, 5, 3, 2)
-        }
-        panel.addView(statusText)
-        guidanceText = TextView(this).apply {
-            text = "Po výpočtu trasy se zde zobrazí pokyny k jízdě."
-            textSize = 17f
-            setTextColor(Color.rgb(20, 54, 86))
-            setPadding(8, 10, 8, 10)
-            setBackgroundColor(Color.rgb(232, 240, 248))
-        }
-        panel.addView(guidanceText)
-        val scroll = ScrollView(this).apply { isFillViewport = false; addView(panel) }
-        root.addView(scroll, LinearLayout.LayoutParams(-1, -2))
-        val mapContainer = FrameLayout(this)
-        mapView = MapView(this)
-        mapContainer.addView(mapView, FrameLayout.LayoutParams(-1, -1))
+        root.addView(top, topParams)
+
         val cameraControls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END
-            setPadding(8, 8, 8, 8)
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(5, 5, 5, 5)
+            setBackgroundColor(Color.rgb(19, 30, 47))
         }
-        val twoDButton = Button(this).apply {
+        cameraControls.addView(Button(this).apply {
+            text = "◎"
+            contentDescription = "Moje poloha"
+            setOnClickListener { locateUser() }
+        })
+        cameraControls.addView(Button(this).apply {
             text = "2D"
             setOnClickListener { setNavigationCamera(false) }
-        }
-        val threeDButton = Button(this).apply {
+        })
+        cameraControls.addView(Button(this).apply {
             text = "3D"
             setOnClickListener { setNavigationCamera(true) }
+        })
+        root.addView(cameraControls, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
+            setMargins(0, 0, 12, 0)
+        })
+
+        val bottom = panel(Color.rgb(13, 23, 38))
+        guidanceText = label("Připraveno k jízdě", 18f, white, true).apply {
+            setPadding(2, 2, 2, 8)
         }
-        cameraControls.addView(twoDButton)
-        cameraControls.addView(threeDButton)
-        val controlsParams = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END)
-        mapContainer.addView(cameraControls, controlsParams)
-        root.addView(mapContainer, LinearLayout.LayoutParams(-1, 0, 1f))
+        bottom.addView(guidanceText)
+        statusText = label("Zjišťuji polohu a načítám vybrané vozidlo…", 12f, muted)
+        bottom.addView(statusText)
+        bottom.addView(View(this).apply { setBackgroundColor(Color.rgb(48, 66, 89)) },
+            LinearLayout.LayoutParams(-1, 1).apply { topMargin = 9; bottomMargin = 9 })
+        navigateButton = Button(this).apply {
+            text = "ZAHÁJIT NAVIGACI"
+            isEnabled = false
+            isAllCaps = false
+            textSize = 16f
+            setTextColor(white)
+            setBackgroundColor(blue)
+            setOnClickListener { startNavigationMode() }
+        }
+        bottom.addView(navigateButton, LinearLayout.LayoutParams(-1, -2))
+        val bottomParams = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
+            setMargins(12, 0, 12, 12)
+        }
+        root.addView(bottom, bottomParams)
         setContentView(root)
     }
 
