@@ -45,6 +45,13 @@ import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
 class NavigationActivity : Activity() {
+    companion object {
+        private const val VALHALLA_ROUTE_URL = "https://valhalla1.openstreetmap.de/route"
+        private const val VALHALLA_CLIENT_ID = "github.com/Santa36low/DOPRAVA"
+        private val ROUTING_REQUEST_LOCK = Any()
+        private var lastRoutingRequestAt = 0L
+    }
+
     private data class NavManeuver(val instruction: String, val endPointIndex: Int)
 
     private lateinit var mapView: MapView
@@ -72,7 +79,7 @@ class NavigationActivity : Activity() {
     private var locationCallback: LocationCallback? = null
     private var textToSpeech: TextToSpeech? = null
     private var ttsReady = false
-    private var navigation3D = true
+    private var navigation3D = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -395,8 +402,10 @@ class NavigationActivity : Activity() {
     private fun loadSelectedVehicle() {
         val userId = intent.getStringExtra("user_id")
         if (userId.isNullOrBlank()) {
-            statusText.text = "Přihlas se a vyber vozidlo v nabídce Vozidla."
-            previewButton.isEnabled = false
+            statusText.text = "Není přihlášený účet ani vybrané vozidlo. Trasa se vypočítá v režimu osobního auta."
+            vehicleHeight = 0.0
+            vehicleWidth = 0.0
+            vehicleWeight = 0.0
             return
         }
         FirebaseFirestore.getInstance().collection("users").document(userId).collection("vehicles")
@@ -404,8 +413,11 @@ class NavigationActivity : Activity() {
             .addOnSuccessListener { result ->
                 val doc = result.documents.firstOrNull()
                 if (doc == null) {
-                    statusText.text = "Nejdříve přidej a vyber vozidlo v nabídce Vozidla."
-                    previewButton.isEnabled = false
+                    vehicleHeight = 0.0
+                    vehicleWidth = 0.0
+                    vehicleWeight = 0.0
+                    statusText.text = "Není vybrané vozidlo. Trasa se vypočítá bez kamionových omezení."
+                    previewButton.isEnabled = true
                     return@addOnSuccessListener
                 }
                 vehicleHeight = doc.getDouble("heightMeters") ?: 0.0
@@ -413,10 +425,13 @@ class NavigationActivity : Activity() {
                 vehicleWeight = doc.getDouble("weightTons") ?: 0.0
                 val plate = doc.getString("plate").orEmpty()
                 if (vehicleHeight <= 0 || vehicleWidth <= 0 || vehicleWeight <= 0) {
-                    statusText.text = "Vozidlo $plate: doplň hmotnost, výšku a šířku v nabídce Vozidla."
-                    previewButton.isEnabled = false
+                    statusText.text = "Vozidlo $plate nemá kompletní parametry. Trasa se vypočítá bez kamionových omezení."
+                    vehicleHeight = 0.0
+                    vehicleWidth = 0.0
+                    vehicleWeight = 0.0
+                    previewButton.isEnabled = true
                 } else {
-                    statusText.text = "Vozidlo $plate • ${vehicleWeight} t • výška ${vehicleHeight} m • šířka ${vehicleWidth} m"
+                    statusText.text = "Vybrané vozidlo $plate • ${vehicleWeight} t • výška ${vehicleHeight} m • šířka ${vehicleWidth} m"
                     previewButton.isEnabled = true
                 }
             }
@@ -458,10 +473,7 @@ class NavigationActivity : Activity() {
             destinationInput.error = "Zadej cíl cesty"
             return
         }
-        if (vehicleHeight <= 0 || vehicleWidth <= 0 || vehicleWeight <= 0) {
-            statusText.text = "Nejdříve doplň parametry vybraného vozidla."
-            return
-        }
+        val useTruckProfile = vehicleHeight > 0 && vehicleWidth > 0 && vehicleWeight > 0
         val startText = if (forceCurrentStart) "" else startInput.text.toString().trim()
         val stopTexts = stopInputs.map { it.text.toString().trim() }.filter { it.isNotBlank() }
         previewButton.isEnabled = false
@@ -660,63 +672,105 @@ class NavigationActivity : Activity() {
     }
 
     private fun requestTruckRoute(locations: List<Pair<Double, Double>>): Triple<List<LatLng>, String, List<NavManeuver>> {
-        if (locations.size > 25) throw IllegalArgumentException("Mapbox umožňuje nejvýše 25 bodů v jedné trase.")
-        val token = BuildConfig.MAPBOX_PUBLIC_TOKEN
-        if (token.isBlank()) throw IllegalStateException("V sestavení chybí veřejný Mapbox token.")
-        val coordinates = locations.joinToString(";") { (lat, lon) ->
-            String.format(Locale.US, "%.6f,%.6f", lon, lat)
+        if (locations.size > 25) throw IllegalArgumentException("Valhalla podporuje nejvýše 25 bodů v jedné trase.")
+
+        // Veřejný FOSSGIS server: trasu počítáme jen na výslovný požadavek
+        // nebo při odklonu, nikdy při každém GPS bodu.
+        synchronized(ROUTING_REQUEST_LOCK) {
+            val waitMs = 1100L - (System.currentTimeMillis() - lastRoutingRequestAt)
+            if (waitMs > 0) Thread.sleep(waitMs)
+            lastRoutingRequestAt = System.currentTimeMillis()
         }
-        val query = "steps=true&alternatives=true&overview=full&geometries=geojson&language=cs&voice_instructions=true&voice_units=metric" +
-            "&max_height=$vehicleHeight&max_width=$vehicleWidth&max_weight=$vehicleWeight&access_token=" + URLEncoder.encode(token, "UTF-8")
-        val url = URL("https://api.mapbox.com/directions/v5/mapbox/driving/$coordinates?$query")
-        val connection = url.openConnection() as HttpURLConnection
+
+        val points = JSONArray()
+        locations.forEach { (lat, lon) ->
+            points.put(JSONObject().put("lat", lat).put("lon", lon))
+        }
+
+        val costing = if (useTruckProfile) "truck" else "auto"
+        val payload = JSONObject()
+            .put("locations", points)
+            .put("costing", costing)
+            .put("units", "kilometers")
+            .put("language", "cs-CZ")
+            .put("shape_format", "polyline6")
+            .put("directions_type", "instructions")
+
+        if (useTruckProfile) {
+            val truckOptions = JSONObject()
+                .put("height", vehicleHeight)
+                .put("width", vehicleWidth)
+                .put("weight", vehicleWeight)
+                .put("use_highways", 0.9)
+                .put("use_truck_route", 0.7)
+                .put("low_class_penalty", 90.0)
+                .put("low_class_factor", 2.5)
+            payload.put("costing_options", JSONObject().put("truck", truckOptions))
+        }
+
+        val connection = URL(VALHALLA_ROUTE_URL).openConnection() as HttpURLConnection
+        connection.requestMethod = "POST"
+        connection.doOutput = true
         connection.connectTimeout = 20000
-        connection.readTimeout = 30000
-        connection.setRequestProperty("User-Agent", "Doprava-Android/1.0")
+        connection.readTimeout = 35000
+        connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+        connection.setRequestProperty("Accept", "application/json")
+        connection.setRequestProperty("X-Client-Id", VALHALLA_CLIENT_ID)
+        connection.setRequestProperty("User-Agent", "Doprava-Android/1.0 (github.com/Santa36low/DOPRAVA)")
         try {
+            connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val body = stream.bufferedReader().use { it.readText() }
-            if (code !in 200..299) throw IllegalStateException("Mapbox vrátil chybu $code: \${body.take(220)}")
-            val json = JSONObject(body)
-            if (json.optString("code") != "Ok") throw IllegalStateException(json.optString("message").ifBlank { "Mapbox trasu nenalezl." })
-            val routes = json.optJSONArray("routes") ?: JSONArray()
-            if (routes.length() == 0) throw IllegalStateException("Mapbox pro zadané body nenašel trasu.")
-            val route = routes.getJSONObject(0)
-            val geometry = route.getJSONObject("geometry").getJSONArray("coordinates")
-            val points = ArrayList<LatLng>(geometry.length())
-            for (i in 0 until geometry.length()) {
-                val coordinate = geometry.getJSONArray(i)
-                points.add(LatLng(coordinate.getDouble(1), coordinate.getDouble(0)))
+            if (code !in 200..299) {
+                val detail = try { JSONObject(body).optString("error").ifBlank { body.take(220) } } catch (_: Exception) { body.take(220) }
+                throw IllegalStateException("Valhalla vrátila chybu $code: $detail")
             }
+
+            val json = JSONObject(body)
+            val trip = json.optJSONObject("trip") ?: throw IllegalStateException(
+                json.optJSONObject("error")?.optString("message") ?: "Valhalla nevrátila výsledek trasy."
+            )
+            val legs = trip.optJSONArray("legs") ?: JSONArray()
+            val routePoints = ArrayList<LatLng>()
             val parsedManeuvers = ArrayList<NavManeuver>()
-            val legs = route.optJSONArray("legs") ?: JSONArray()
-            for (i in 0 until legs.length()) {
-                val steps = legs.getJSONObject(i).optJSONArray("steps") ?: JSONArray()
-                for (j in 0 until steps.length()) {
-                    val maneuver = steps.getJSONObject(j).optJSONObject("maneuver") ?: continue
-                    val location = maneuver.optJSONArray("location") ?: continue
-                    val lat = location.optDouble(1)
-                    val lon = location.optDouble(0)
-                    var nearestIndex = 0
-                    var nearestDistance = Float.MAX_VALUE
-                    points.forEachIndexed { index, point ->
-                        val distance = FloatArray(1)
-                        Location.distanceBetween(lat, lon, point.latitude, point.longitude, distance)
-                        if (distance[0] < nearestDistance) {
-                            nearestDistance = distance[0]
-                            nearestIndex = index
-                        }
+            var shapeOffset = 0
+
+            for (legIndex in 0 until legs.length()) {
+                val leg = legs.getJSONObject(legIndex)
+                val encodedShape = leg.optString("shape")
+                if (encodedShape.isNotBlank()) {
+                    val legPoints = decodePolyline6(encodedShape)
+                    if (routePoints.isNotEmpty() && legPoints.isNotEmpty()) {
+                        shapeOffset = routePoints.size - 1
+                        routePoints.addAll(legPoints.drop(1))
+                    } else {
+                        shapeOffset = routePoints.size
+                        routePoints.addAll(legPoints)
                     }
+                }
+                val maneuvers = leg.optJSONArray("maneuvers") ?: JSONArray()
+                for (maneuverIndex in 0 until maneuvers.length()) {
+                    val maneuver = maneuvers.getJSONObject(maneuverIndex)
                     val instruction = maneuver.optString("instruction").ifBlank { "Pokračuj podle trasy" }
-                    parsedManeuvers.add(NavManeuver(instruction, nearestIndex))
+                    val endShapeIndex = maneuver.optInt("end_shape_index", 0)
+                    parsedManeuvers.add(NavManeuver(instruction, shapeOffset + endShapeIndex))
                 }
             }
-            if (points.size < 2) throw IllegalStateException("Mapbox nevrátil použitelnou geometrii trasy.")
-            val km = route.optDouble("distance", 0.0) / 1000.0
-            val minutes = (route.optDouble("duration", 0.0) / 60.0).roundToInt()
-            return Triple(points, "Mapbox • ${"%.1f".format(Locale("cs", "CZ"), km)} km • přibližně $minutes min • ${locations.size - 2} zastávek • omezení dle dostupných mapových dat", parsedManeuvers)
-        } finally { connection.disconnect() }
+
+            if (routePoints.size < 2) throw IllegalStateException("Valhalla nevrátila použitelnou geometrii trasy.")
+            val summary = trip.optJSONObject("summary") ?: JSONObject()
+            val km = summary.optDouble("length", 0.0)
+            val minutes = (summary.optDouble("time", 0.0) / 60.0).roundToInt()
+            val profileLabel = if (useTruckProfile) "kamionový profil" else "běžný profil bez vozidla"
+            return Triple(
+                routePoints,
+                "Valhalla • ${"%.1f".format(Locale("cs", "CZ"), km)} km • přibližně $minutes min • $profileLabel • omezení dle dostupných mapových dat",
+                parsedManeuvers
+            )
+        } finally {
+            connection.disconnect()
+        }
     }
 
     private fun decodePolyline6(encoded: String): List<LatLng> {
