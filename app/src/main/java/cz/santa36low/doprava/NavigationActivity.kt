@@ -657,6 +657,7 @@ class NavigationActivity : Activity() {
     private fun startNavigationMode() {
         if (routePoints.isEmpty()) return
         navigationStarted = true
+        navigateButton.visibility = View.GONE
         navigationSearchViews.forEach { it.visibility = View.GONE }
         navigationStatus.visibility = View.GONE
         navigationStartButton.visibility = View.GONE
@@ -673,6 +674,7 @@ class NavigationActivity : Activity() {
         navigateButton.setOnClickListener {
             stopNavigationUpdates()
             navigationStarted = false
+            navigateButton.visibility = View.VISIBLE
             navigationSearchViews.forEach { it.visibility = View.VISIBLE }
             navigationStatus.visibility = View.VISIBLE
             navigationStartButton.visibility = View.VISIBLE
@@ -831,16 +833,38 @@ class NavigationActivity : Activity() {
         while (currentManeuverIndex < maneuvers.lastIndex &&
             nearestIndex > maneuvers[currentManeuverIndex].endPointIndex) currentManeuverIndex++
         val next = maneuvers.getOrNull(currentManeuverIndex)
-        guidanceText.text = if (next != null) {
-            "DALŠÍ POKYN\n${next.instruction}\n\nVzdálenost od trasy: ${nearestDistance.roundToInt()} m"
+        if (next != null) {
+            var metersToTurn = 0f
+            val turnEnd = next.endPointIndex.coerceIn(nearestIndex, routePoints.lastIndex)
+            for (i in nearestIndex until turnEnd) {
+                val a = routePoints[i]
+                val b = routePoints[i + 1]
+                val segment = FloatArray(1)
+                Location.distanceBetween(a.latitude, a.longitude, b.latitude, b.longitude, segment)
+                metersToTurn += segment[0]
+            }
+            guidanceText.text = if (metersToTurn >= 1000f) "%.1f km".format(Locale("cs", "CZ"), metersToTurn / 1000f) else "${metersToTurn.roundToInt()} m"
+            val instruction = next.instruction
+            val turnIcon = when {
+                instruction.contains("vlevo", true) -> "↰"
+                instruction.contains("vpravo", true) -> "↱"
+                instruction.contains("otoč", true) || instruction.contains("zpět", true) -> "↶"
+                instruction.contains("kruhov", true) -> "⟳"
+                else -> "↑"
+            }
+            nextGuidanceText.text = "$turnIcon   $instruction"
+            nextGuidanceText.visibility = if (navigationStarted) View.VISIBLE else View.GONE
         } else {
-            "Pokračuj po trase k cíli.\nVzdálenost od trasy: ${nearestDistance.roundToInt()} m"
+            guidanceText.text = "Pokračuj"
+            nextGuidanceText.text = "↑   Sleduj trasu k cíli"
+            nextGuidanceText.visibility = if (navigationStarted) View.VISIBLE else View.GONE
         }
         val destination = routePoints.last()
         val destinationDistance = FloatArray(1)
         Location.distanceBetween(location.latitude, location.longitude, destination.latitude, destination.longitude, destinationDistance)
         if (destinationDistance[0] < 45f) {
-            guidanceText.text = "DORAZIL JSI DO CÍLE"
+            guidanceText.text = "CÍL"
+            nextGuidanceText.text = "Dorazil jsi do cíle"
             locationArrow.visibility = View.GONE
             statusText.text = "Cíl dosažen."
             stopNavigationUpdates()
