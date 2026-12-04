@@ -62,6 +62,7 @@ class NavigationActivity : Activity() {
     private lateinit var navigateButton: Button
     private lateinit var progress: ProgressBar
     private lateinit var guidanceText: TextView
+    private lateinit var locationArrow: TextView
     private val stopInputs = mutableListOf<EditText>()
     private var currentLocation: Location? = null
     private var vehicleHeight = 0.0
@@ -242,6 +243,14 @@ class NavigationActivity : Activity() {
         bottom.addView(guidanceText)
         statusText = label("Zjišťuji polohu a načítám vybrané vozidlo…", 12f, muted)
         bottom.addView(statusText)
+        val bottomActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        bottomActions.addView(Button(this).apply {
+            text = "⌕"; textSize = 30f; contentDescription = "Vyhledat místo"
+            setTextColor(white); setBackgroundColor(Color.rgb(58, 68, 82))
+            setOnClickListener { showDestinationSearch() }
+        }, LinearLayout.LayoutParams(60, 58))
+        bottomActions.addView(label("Vyhledat místo nebo cíl", 15f, muted), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = 14 })
+        bottom.addView(bottomActions)
         bottom.addView(View(this).apply { setBackgroundColor(Color.rgb(48, 66, 89)) },
             LinearLayout.LayoutParams(-1, 1).apply { topMargin = 9; bottomMargin = 9 })
         navigateButton = Button(this).apply {
@@ -258,6 +267,12 @@ class NavigationActivity : Activity() {
             setMargins(12, 0, 12, 12)
         }
         root.addView(bottom, bottomParams)
+        locationArrow = TextView(this).apply {
+            text = "▲"; textSize = 44f; gravity = Gravity.CENTER
+            setTextColor(Color.rgb(0, 190, 235)); setShadowLayer(5f, 0f, 2f, Color.BLACK)
+            visibility = View.GONE
+        }
+        root.addView(locationArrow, FrameLayout.LayoutParams(72, 72, Gravity.CENTER).apply { topMargin = 90 })
         setContentView(root)
     }
 
@@ -561,12 +576,16 @@ class NavigationActivity : Activity() {
     private fun startNavigationMode() {
         if (routePoints.isEmpty()) return
         navigationStarted = true
+        locationArrow.visibility = View.VISIBLE
         setNavigationCamera(false)
+        if (mapReady) drawRoute()
         navigateButton.text = "Ukončit navigaci"
         navigateButton.isEnabled = true
         navigateButton.setOnClickListener {
             stopNavigationUpdates()
             navigationStarted = false
+            locationArrow.visibility = View.GONE
+            if (mapReady) drawRoute()
             navigateButton.text = "Navigovat"
             navigateButton.isEnabled = true
             guidanceText.text = "Navigace byla ukončena."
@@ -678,6 +697,7 @@ class NavigationActivity : Activity() {
         Location.distanceBetween(location.latitude, location.longitude, destination.latitude, destination.longitude, destinationDistance)
         if (destinationDistance[0] < 45f) {
             guidanceText.text = "DORAZIL JSI DO CÍLE"
+            locationArrow.visibility = View.GONE
             statusText.text = "Cíl dosažen."
             stopNavigationUpdates()
             navigationStarted = false
@@ -685,6 +705,68 @@ class NavigationActivity : Activity() {
             navigateButton.isEnabled = true
             navigateButton.setOnClickListener { startNavigationMode() }
         }
+    }
+
+    private fun showDestinationSearch() {
+        val input = EditText(this).apply {
+            hint = "Adresa, město nebo firma"
+            setSingleLine(true)
+            textSize = 18f
+        }
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Kam chceš jet?")
+            .setView(input)
+            .setNegativeButton("Zrušit", null)
+            .setPositiveButton("Hledat", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val query = input.text.toString().trim()
+                if (query.isBlank()) {
+                    input.error = "Zadej místo"
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                statusText.text = "Vyhledávám místo…"
+                thread {
+                    try {
+                        val encoded = URLEncoder.encode(query, "UTF-8")
+                        val connection = URL("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=" + encoded).openConnection() as HttpURLConnection
+                        connection.connectTimeout = 15000
+                        connection.readTimeout = 15000
+                        connection.setRequestProperty("User-Agent", "Doprava-Android/1.0 (github.com/Santa36low/DOPRAVA)")
+                        val results = try { JSONArray(connection.inputStream.bufferedReader().use { it.readText() }) }
+                            finally { connection.disconnect() }
+                        runOnUiThread {
+                            if (results.length() == 0) {
+                                statusText.text = "Místo nebylo nalezeno."
+                            } else {
+                                val labels = (0 until results.length()).map { i ->
+                                    results.getJSONObject(i).optString("display_name", query)
+                                }
+                                android.app.AlertDialog.Builder(this)
+                                    .setTitle("Výsledky hledání")
+                                    .setItems(labels.toTypedArray()) { _, which ->
+                                        val result = results.getJSONObject(which)
+                                        destinationInput.setText("@" + result.getString("lat") + "," + result.getString("lon"))
+                                        android.app.AlertDialog.Builder(this)
+                                            .setTitle(labels[which])
+                                            .setItems(arrayOf("Navigovat", "Naplánovat trasu")) { _, action ->
+                                                startInput.setText("")
+                                                calculateRoute()
+                                            }.show()
+                                    }
+                                    .setNegativeButton("Zavřít", null)
+                                    .show()
+                            }
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread { statusText.text = "Vyhledávání selhalo: " + (e.message ?: "chyba") }
+                    }
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun geocode(query: String): Pair<Double, Double> {
@@ -845,8 +927,8 @@ class NavigationActivity : Activity() {
         mapView.getMapAsync { map ->
             map.clear()
             map.addPolyline(PolylineOptions().addAll(routePoints).color(Color.rgb(20, 105, 180)).width(7f))
-            map.addMarker(MarkerOptions().position(routePoints.first()).title("Start"))
-            map.addMarker(MarkerOptions().position(routePoints.last()).title("Cíl"))
+            if (!navigationStarted) map.addMarker(MarkerOptions().position(routePoints.first()).title("Start"))
+            if (!navigationStarted) map.addMarker(MarkerOptions().position(routePoints.last()).title("Cíl"))
             val bounds = LatLngBounds.Builder()
             routePoints.forEach { bounds.include(it) }
             map.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds.build(), 70))
