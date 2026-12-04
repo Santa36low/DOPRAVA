@@ -66,6 +66,11 @@ class NavigationActivity : Activity() {
     private lateinit var tripSummaryText: TextView
     private lateinit var currentSpeedText: TextView
     private lateinit var speedLimitText: TextView
+    private lateinit var navigationSearchViews: List<View>
+    private lateinit var navigationBottom: LinearLayout
+    private lateinit var navigationStatus: TextView
+    private lateinit var navigationStartButton: Button
+    private lateinit var navigationSpeedPanel: LinearLayout
     private var lastSpeedLimitLookupAt = 0L
     private var lastSpeedLimitLocation: Pair<Double, Double>? = null
     private var routeDistanceKm = 0.0
@@ -221,6 +226,7 @@ class NavigationActivity : Activity() {
         progress = ProgressBar(this).apply { visibility = View.GONE }
         planRow.addView(progress, LinearLayout.LayoutParams(38, 38))
         top.addView(planRow)
+        navigationSearchViews = listOf(titleRow, destinationInput, categories, planner, planRow)
         val topParams = FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
             setMargins(12, 12, 12, 0)
         }
@@ -250,7 +256,9 @@ class NavigationActivity : Activity() {
         })
 
         val bottom = panel(Color.rgb(13, 23, 38))
+        navigationBottom = bottom
         statusText = label("Zjišťuji polohu a načítám vybrané vozidlo…", 12f, muted)
+        navigationStatus = statusText
         bottom.addView(statusText)
         tripSummaryText = label("Zadej cíl a vyhledej trasu", 15f, white, true)
         bottom.addView(tripSummaryText)
@@ -260,10 +268,7 @@ class NavigationActivity : Activity() {
             setTextColor(white); setBackgroundColor(Color.rgb(58, 68, 82))
             setOnClickListener { showDestinationSearch() }
         }, LinearLayout.LayoutParams(60, 58))
-        bottomActions.addView(label("Vyhledat místo nebo cíl", 15f, muted), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = 14 })
         bottom.addView(bottomActions)
-        bottom.addView(View(this).apply { setBackgroundColor(Color.rgb(48, 66, 89)) },
-            LinearLayout.LayoutParams(-1, 1).apply { topMargin = 9; bottomMargin = 9 })
         navigateButton = Button(this).apply {
             text = "ZAHÁJIT NAVIGACI"
             isEnabled = false
@@ -273,6 +278,7 @@ class NavigationActivity : Activity() {
             setBackgroundColor(blue)
             setOnClickListener { startNavigationMode() }
         }
+        navigationStartButton = navigateButton
         bottom.addView(navigateButton, LinearLayout.LayoutParams(-1, -2))
         val bottomParams = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
             setMargins(12, 0, 12, 12)
@@ -292,8 +298,7 @@ class NavigationActivity : Activity() {
         }
         currentSpeedText = label("0", 27f, white, true)
         currentSpeedBox.addView(currentSpeedText)
-        currentSpeedBox.addView(label("km/h", 11f, muted))
-        speedPanel.addView(currentSpeedBox, LinearLayout.LayoutParams(66, -2))
+        speedPanel.addView(currentSpeedBox, LinearLayout.LayoutParams(76, -2))
         speedPanel.addView(View(this).apply { setBackgroundColor(Color.rgb(74, 91, 112)) },
             LinearLayout.LayoutParams(1, 42).apply { leftMargin = 8; rightMargin = 8 })
         val limitBox = LinearLayout(this).apply {
@@ -303,8 +308,8 @@ class NavigationActivity : Activity() {
         }
         speedLimitText = label("--", 25f, Color.rgb(255, 215, 65), true)
         limitBox.addView(speedLimitText)
-        limitBox.addView(label("limit km/h", 10f, muted))
-        speedPanel.addView(limitBox, LinearLayout.LayoutParams(70, -2))
+        speedPanel.addView(limitBox, LinearLayout.LayoutParams(76, -2))
+        navigationSpeedPanel = speedPanel
         root.addView(speedPanel, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply {
             leftMargin = 16
             bottomMargin = 220
@@ -632,6 +637,13 @@ class NavigationActivity : Activity() {
     private fun startNavigationMode() {
         if (routePoints.isEmpty()) return
         navigationStarted = true
+        navigationSearchViews.forEach { it.visibility = View.GONE }
+        navigationStatus.visibility = View.GONE
+        navigationStartButton.visibility = View.GONE
+        navigationBottom.setBackgroundColor(Color.WHITE)
+        navigationBottom.setPadding(12, 8, 12, 8)
+        tripSummaryText.setTextColor(Color.rgb(25, 28, 33))
+        navigationSpeedPanel.visibility = View.VISIBLE
         locationArrow.visibility = View.VISIBLE
         setNavigationCamera(false)
         if (mapReady) drawRoute()
@@ -640,6 +652,11 @@ class NavigationActivity : Activity() {
         navigateButton.setOnClickListener {
             stopNavigationUpdates()
             navigationStarted = false
+            navigationSearchViews.forEach { it.visibility = View.VISIBLE }
+            navigationStatus.visibility = View.VISIBLE
+            navigationStartButton.visibility = View.VISIBLE
+            navigationBottom.setBackgroundColor(Color.rgb(13, 23, 38))
+            tripSummaryText.setTextColor(Color.WHITE)
             locationArrow.visibility = View.GONE
             if (mapReady) drawRoute()
             navigateButton.text = "Navigovat"
@@ -806,6 +823,11 @@ class NavigationActivity : Activity() {
             statusText.text = "Cíl dosažen."
             stopNavigationUpdates()
             navigationStarted = false
+            navigationSearchViews.forEach { it.visibility = View.VISIBLE }
+            navigationStatus.visibility = View.VISIBLE
+            navigationStartButton.visibility = View.VISIBLE
+            navigationBottom.setBackgroundColor(Color.rgb(13, 23, 38))
+            tripSummaryText.setTextColor(Color.WHITE)
             navigateButton.text = "Navigovat znovu"
             navigateButton.isEnabled = true
             navigateButton.setOnClickListener { startNavigationMode() }
