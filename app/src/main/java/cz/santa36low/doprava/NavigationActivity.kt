@@ -37,6 +37,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.maplibre.android.MapLibre
 import org.maplibre.android.annotations.MarkerOptions
+import org.maplibre.android.annotations.Marker
 import org.maplibre.android.annotations.PolylineOptions
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.camera.CameraPosition
@@ -44,6 +45,7 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.annotations.IconFactory
 import java.util.Locale
 import java.net.HttpURLConnection
 import java.net.URLEncoder
@@ -75,6 +77,7 @@ class NavigationActivity : Activity() {
     private lateinit var guidanceText: TextView
     private lateinit var nextGuidanceText: TextView
     private lateinit var locationArrow: View
+    private var gpsMarker: Marker? = null
     private lateinit var tripSummaryText: TextView
     private lateinit var tripDetailsText: TextView
     private lateinit var currentSpeedText: TextView
@@ -122,6 +125,7 @@ class NavigationActivity : Activity() {
                 drawRoute()
                 currentLocation?.let {
                     map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.latitude, it.longitude), 13.0))
+                    updateGpsMarker(it)
                 }
             }
         }
@@ -268,16 +272,21 @@ class NavigationActivity : Activity() {
             scaleX = 0.82f
             scaleY = 0.82f
         }
-        cameraControls.addView(Button(this).apply {
-            text = "3D"
+        fun cameraModeButton(caption: String, onTap: () -> Unit) = Button(this).apply {
+            text = caption
+            textSize = 14f
             isAllCaps = false
-            setOnClickListener { setNavigationCamera(true) }
-        })
-        cameraControls.addView(Button(this).apply {
-            text = "2D"
-            isAllCaps = false
-            setOnClickListener { setNavigationCamera(false) }
-        })
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setBackgroundColor(Color.rgb(35, 126, 238))
+            minWidth = 58
+            minHeight = 46
+            setPadding(8, 4, 8, 4)
+            contentDescription = if (caption == "3D") "Přepnout na 3D mapu" else "Přepnout na 2D mapu"
+            setOnClickListener { onTap() }
+        }
+        cameraControls.addView(cameraModeButton("3D") { setNavigationCamera(true) })
+        cameraControls.addView(cameraModeButton("2D") { setNavigationCamera(false) })
         val recenterButton = object : View(this) {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
@@ -304,8 +313,8 @@ class NavigationActivity : Activity() {
             setOnClickListener { recenterOnUser() }
         }
         cameraControls.addView(recenterButton, LinearLayout.LayoutParams(48, 48))
-        root.addView(cameraControls, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
-            setMargins(0, 0, 12, 0)
+        root.addView(cameraControls, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL).apply {
+            setMargins(12, 0, 0, 0)
         })
 
         val bottom = panel(Color.WHITE).apply {
@@ -411,40 +420,9 @@ class NavigationActivity : Activity() {
             lp.leftMargin = bottomLp.leftMargin + 12
             speedPanelRef.layoutParams = lp
         }
-        locationArrow = object : View(this) {
-            private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(0, 174, 239)
-                style = Paint.Style.FILL
-                setShadowLayer(9f, 0f, 3f, Color.BLACK)
-            }
-            private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
-                style = Paint.Style.STROKE
-                strokeWidth = 3.5f
-            }
-            override fun onDraw(canvas: Canvas) {
-                super.onDraw(canvas)
-                val cx = width / 2f
-                val cy = height / 2f
-                val shape = Path().apply {
-                    moveTo(cx, cy - height * 0.43f)
-                    lineTo(cx + width * 0.29f, cy + height * 0.34f)
-                    lineTo(cx, cy + height * 0.20f)
-                    lineTo(cx - width * 0.29f, cy + height * 0.34f)
-                    close()
-                }
-                canvas.drawPath(shape, arrowPaint)
-                canvas.drawPath(shape, outlinePaint)
-            }
-        }.apply {
-            visibility = View.GONE
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-            contentDescription = "Aktuální poloha a směr jízdy"
-        }
-        // Šipka je pevná na obrazovce; mapa se pod ní otáčí podle směru pohybu.
-        root.addView(locationArrow, FrameLayout.LayoutParams(72, 82, Gravity.CENTER).apply {
-            topMargin = 105
-        })
+        // GPS značka je geograficky ukotvená v mapě. Posun mapy ji proto posouvá
+        // po obrazovce, ale její zeměpisná poloha se mění pouze z GPS aktualizací.
+        locationArrow = View(this).apply { visibility = View.GONE }
         setContentView(root)
     }
 
@@ -671,6 +649,48 @@ class NavigationActivity : Activity() {
             }
     }
 
+    private fun updateGpsMarker(location: Location) {
+        if (!mapReady) return
+        mapView.getMapAsync { map ->
+            val position = LatLng(location.latitude, location.longitude)
+            val marker = gpsMarker
+            if (marker == null) {
+                val size = 96
+                val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(0, 174, 239)
+                    style = Paint.Style.FILL
+                }
+                val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE
+                    style = Paint.Style.STROKE
+                    strokeWidth = 7f
+                }
+                val path = Path().apply {
+                    moveTo(size * 0.5f, size * 0.06f)
+                    lineTo(size * 0.88f, size * 0.88f)
+                    lineTo(size * 0.5f, size * 0.70f)
+                    lineTo(size * 0.12f, size * 0.88f)
+                    close()
+                }
+                canvas.drawPath(path, fill)
+                canvas.drawPath(path, outline)
+                val icon = IconFactory.getInstance(this).fromBitmap(bitmap)
+                gpsMarker = map.addMarker(
+                    MarkerOptions()
+                        .position(position)
+                        .icon(icon)
+                        .anchor(0.5f, 0.5f)
+                        .title("Moje poloha")
+                )
+            } else {
+                marker.position = position
+            }
+            gpsMarker?.rotation = if (location.hasBearing()) location.bearing else 0f
+        }
+    }
+
     private fun recenterOnUser() {
         val location = currentLocation
         if (location == null) {
@@ -701,12 +721,16 @@ class NavigationActivity : Activity() {
             .addOnSuccessListener { location ->
                 if (location != null) {
                     currentLocation = location
-                    if (mapReady) mapView.getMapAsync { it.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(location.latitude, location.longitude), 13.0)) }
+                    if (mapReady) mapView.getMapAsync { map ->
+                        map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(location.latitude, location.longitude), 13.0))
+                        updateGpsMarker(location)
+                    }
                     if (startInput.text.isNullOrBlank()) startInput.hint = "Odkud – moje poloha"
                     if (statusText.text.toString().startsWith("Zjišťuji")) statusText.text = "Poloha připravena. Zadej cíl a zobraz náhled trasy."
                 } else {
                     client.lastLocation.addOnSuccessListener { last ->
                         currentLocation = last
+                        if (last != null && mapReady) mapView.getMapAsync { updateGpsMarker(last) }
                         if (last == null) statusText.text = "Nepodařilo se získat polohu. Zkontroluj GPS."
                         else if (statusText.text.toString().startsWith("Zjišťuji")) statusText.text = "Poloha připravena. Zadej cíl a zobraz náhled trasy."
                     }
@@ -783,7 +807,7 @@ class NavigationActivity : Activity() {
         tripSummaryText.setTextColor(Color.rgb(25, 28, 33))
         nextGuidanceText.visibility = View.VISIBLE
         navigationSpeedPanel.visibility = View.VISIBLE
-        locationArrow.visibility = View.VISIBLE
+        locationArrow.visibility = View.GONE
         setNavigationCamera(false)
         if (mapReady) drawRoute()
         navigateButton.text = "Ukončit navigaci"
@@ -823,6 +847,7 @@ class NavigationActivity : Activity() {
             override fun onLocationResult(result: LocationResult) {
                 val location = result.lastLocation ?: return
                 currentLocation = location
+                if (mapReady) updateGpsMarker(location)
                 updateSpeedDisplay(location)
                 if (!navigationStarted || routePoints.isEmpty()) return
                 updateGuidance(location)
