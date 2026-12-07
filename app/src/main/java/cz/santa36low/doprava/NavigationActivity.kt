@@ -331,16 +331,16 @@ class NavigationActivity : Activity() {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.rgb(45, 55, 68)
                 style = Paint.Style.STROKE
-                strokeWidth = 5.5f
+                strokeWidth = 7f
                 strokeCap = Paint.Cap.ROUND
             }
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
-                val cx = width * 0.44f
-                val cy = height * 0.43f
-                canvas.drawCircle(cx, cy, width * 0.19f, paint)
-                canvas.drawLine(cx + width * 0.14f, cy + width * 0.14f,
-                    cx + width * 0.31f, cy + width * 0.31f, paint)
+                val cx = width * 0.40f
+                val cy = height * 0.40f
+                canvas.drawCircle(cx, cy, width * 0.27f, paint)
+                canvas.drawLine(cx + width * 0.19f, cy + width * 0.19f,
+                    cx + width * 0.43f, cy + width * 0.43f, paint)
             }
         }.apply {
             contentDescription = "Vyhledat místo"
@@ -349,7 +349,7 @@ class NavigationActivity : Activity() {
             setBackgroundColor(Color.rgb(242, 244, 247))
             setOnClickListener { showDestinationSearch() }
         }
-        bottom.addView(searchButton, LinearLayout.LayoutParams(58, 58))
+        bottom.addView(searchButton, LinearLayout.LayoutParams(76, 76))
         val summaryColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -1034,11 +1034,19 @@ class NavigationActivity : Activity() {
                 instruction.contains("kruhov", true) -> "⟳"
                 else -> "↑"
             }
-            nextGuidanceText.text = "$turnIcon   $instruction"
+            val guidance = android.text.SpannableString("$turnIcon   $instruction")
+            guidance.setSpan(android.text.style.RelativeSizeSpan(2.0f), 0, turnIcon.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            guidance.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, turnIcon.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            nextGuidanceText.text = guidance
+            nextGuidanceText.gravity = Gravity.CENTER_VERTICAL or Gravity.CENTER_HORIZONTAL
             nextGuidanceText.visibility = if (navigationStarted) View.VISIBLE else View.GONE
         } else {
             guidanceText.text = "Pokračuj"
-            nextGuidanceText.text = "↑   Sleduj trasu k cíli"
+            val guidance = android.text.SpannableString("↑   Sleduj trasu k cíli")
+            guidance.setSpan(android.text.style.RelativeSizeSpan(2.0f), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            guidance.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            nextGuidanceText.text = guidance
+            nextGuidanceText.gravity = Gravity.CENTER_VERTICAL or Gravity.CENTER_HORIZONTAL
             nextGuidanceText.visibility = if (navigationStarted) View.VISIBLE else View.GONE
         }
         val destination = routePoints.last()
