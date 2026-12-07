@@ -77,6 +77,7 @@ class NavigationActivity : Activity() {
     private lateinit var progress: ProgressBar
     private lateinit var guidanceText: TextView
     private lateinit var nextGuidanceText: TextView
+    private lateinit var maneuverIcon: TextView
     private lateinit var locationArrow: View
     private var gpsMarker: Marker? = null
     private lateinit var tripSummaryText: TextView
@@ -179,15 +180,31 @@ class NavigationActivity : Activity() {
             setShadowLayer(3f, 0f, 2f, Color.BLACK)
             setBackgroundColor(Color.TRANSPARENT)
         }
-        top.addView(guidanceText, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 4 })
         nextGuidanceText = label("", 23f, white, true).apply {
-            gravity = Gravity.CENTER
-            setPadding(16, 8, 16, 16)
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            setPadding(8, 2, 8, 12)
             setLineSpacing(2f, 1.05f)
             setShadowLayer(3f, 0f, 2f, Color.BLACK)
             visibility = View.GONE
         }
-        top.addView(nextGuidanceText, LinearLayout.LayoutParams(-1, -2))
+        maneuverIcon = label("↑", 48f, white, true).apply {
+            gravity = Gravity.CENTER
+            setShadowLayer(3f, 0f, 2f, Color.BLACK)
+            minWidth = (64 * resources.displayMetrics.density).toInt()
+        }
+        val guidanceRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        guidanceRow.addView(maneuverIcon, LinearLayout.LayoutParams(72, -1))
+        val guidanceColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        guidanceColumn.addView(guidanceText, LinearLayout.LayoutParams(-1, -2))
+        guidanceColumn.addView(nextGuidanceText, LinearLayout.LayoutParams(-1, -2))
+        guidanceRow.addView(guidanceColumn, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(guidanceRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 4 })
 
         destinationInput = field("Kam jedeme? Adresa, město nebo firma").apply {
             textSize = 16f
@@ -1045,19 +1062,13 @@ class NavigationActivity : Activity() {
                 instruction.contains("kruhov", true) -> "⟳"
                 else -> "↑"
             }
-            val guidance = android.text.SpannableString("$turnIcon   $instruction")
-            guidance.setSpan(android.text.style.RelativeSizeSpan(2.0f), 0, turnIcon.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            guidance.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, turnIcon.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            nextGuidanceText.text = guidance
-            nextGuidanceText.gravity = Gravity.CENTER_VERTICAL or Gravity.CENTER_HORIZONTAL
+            maneuverIcon.text = turnIcon
+            nextGuidanceText.text = instruction
             nextGuidanceText.visibility = if (navigationStarted) View.VISIBLE else View.GONE
         } else {
             guidanceText.text = "Pokračuj"
-            val guidance = android.text.SpannableString("↑   Sleduj trasu k cíli")
-            guidance.setSpan(android.text.style.RelativeSizeSpan(2.0f), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            guidance.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            nextGuidanceText.text = guidance
-            nextGuidanceText.gravity = Gravity.CENTER_VERTICAL or Gravity.CENTER_HORIZONTAL
+            maneuverIcon.text = "↑"
+            nextGuidanceText.text = "Sleduj trasu k cíli"
             nextGuidanceText.visibility = if (navigationStarted) View.VISIBLE else View.GONE
         }
         val destination = routePoints.last()
