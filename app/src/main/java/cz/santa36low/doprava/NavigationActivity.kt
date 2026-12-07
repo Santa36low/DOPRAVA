@@ -4,6 +4,9 @@ import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.location.Location
 import android.os.Bundle
 import android.view.Gravity
@@ -281,9 +284,26 @@ class NavigationActivity : Activity() {
         navigationStatus = statusText
         statusText.visibility = View.GONE
         bottom.addView(statusText)
-        val searchButton = Button(this).apply {
-            text = "⌕"; textSize = 34f; contentDescription = "Vyhledat místo"
-            setTextColor(Color.rgb(65, 70, 78)); setBackgroundColor(Color.rgb(242, 244, 247))
+        val searchButton = object : View(this) {
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(45, 55, 68)
+                style = Paint.Style.STROKE
+                strokeWidth = 5.5f
+                strokeCap = Paint.Cap.ROUND
+            }
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val cx = width * 0.44f
+                val cy = height * 0.43f
+                canvas.drawCircle(cx, cy, width * 0.19f, paint)
+                canvas.drawLine(cx + width * 0.14f, cy + width * 0.14f,
+                    cx + width * 0.31f, cy + width * 0.31f, paint)
+            }
+        }.apply {
+            contentDescription = "Vyhledat místo"
+            isClickable = true
+            isFocusable = true
+            setBackgroundColor(Color.rgb(242, 244, 247))
             setOnClickListener { showDestinationSearch() }
         }
         bottom.addView(searchButton, LinearLayout.LayoutParams(58, 58))
@@ -357,14 +377,38 @@ class NavigationActivity : Activity() {
             lp.leftMargin = bottomLp.leftMargin + 12
             speedPanelRef.layoutParams = lp
         }
-        locationArrow = TextView(this).apply {
-            text = "▲"; textSize = 58f; gravity = Gravity.CENTER
-            setTextColor(Color.rgb(0, 190, 235)); setShadowLayer(7f, 0f, 2f, Color.BLACK)
+        locationArrow = object : View(this) {
+            private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(0, 174, 239)
+                style = Paint.Style.FILL
+                setShadowLayer(9f, 0f, 3f, Color.BLACK)
+            }
+            private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                style = Paint.Style.STROKE
+                strokeWidth = 3.5f
+            }
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val cx = width / 2f
+                val cy = height / 2f
+                val shape = Path().apply {
+                    moveTo(cx, cy - height * 0.43f)
+                    lineTo(cx + width * 0.29f, cy + height * 0.34f)
+                    lineTo(cx, cy + height * 0.20f)
+                    lineTo(cx - width * 0.29f, cy + height * 0.34f)
+                    close()
+                }
+                canvas.drawPath(shape, arrowPaint)
+                canvas.drawPath(shape, outlinePaint)
+            }
+        }.apply {
             visibility = View.GONE
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            contentDescription = "Aktuální poloha a směr jízdy"
         }
-        // Kamera při navigaci drží GPS polohu ve spodnější části mapy;
-        // velký trojúhelník je proto pevně ukotvený nad spodní lištou.
-        root.addView(locationArrow, FrameLayout.LayoutParams(82, 82, Gravity.CENTER).apply {
+        // Šipka je pevná na obrazovce; mapa se pod ní otáčí podle směru pohybu.
+        root.addView(locationArrow, FrameLayout.LayoutParams(72, 82, Gravity.CENTER).apply {
             topMargin = 105
         })
         setContentView(root)
@@ -738,9 +782,8 @@ class NavigationActivity : Activity() {
                     statusText.text = "Jsi mimo trasu (${distanceToRoute.roundToInt()} m). Přepočítávám…"
                     calculateRoute(forceCurrentStart = true)
                 }
-                if (location.hasBearing()) locationArrow.rotation = location.bearing
                 if (mapReady) mapView.getMapAsync { map ->
-                    val bearing = if (location.hasBearing()) location.bearing.toDouble() else map.cameraPosition.bearing
+                    val bearing = navigationBearing(location, nearestRoutePointIndex(location)).toDouble()
                     val camera = CameraPosition.Builder()
                         .target(LatLng(location.latitude, location.longitude))
                         .zoom(16.5)
@@ -761,8 +804,8 @@ class NavigationActivity : Activity() {
         val location = currentLocation
         mapView.getMapAsync { map ->
             val target = location?.let { LatLng(it.latitude, it.longitude) } ?: map.cameraPosition.target
-            val bearing = if (navigationStarted && location?.hasBearing() == true) {
-                location.bearing.toDouble()
+            val bearing = if (navigationStarted && location != null) {
+                navigationBearing(location, nearestRoutePointIndex(location)).toDouble()
             } else {
                 map.cameraPosition.bearing
             }
@@ -779,6 +822,32 @@ class NavigationActivity : Activity() {
     private fun stopNavigationUpdates() {
         locationCallback?.let { LocationServices.getFusedLocationProviderClient(this).removeLocationUpdates(it) }
         locationCallback = null
+    }
+
+    private fun nearestRoutePointIndex(location: Location): Int {
+        var bestIndex = 0
+        var bestDistance = Float.MAX_VALUE
+        routePoints.forEachIndexed { index, point ->
+            val distance = FloatArray(1)
+            Location.distanceBetween(location.latitude, location.longitude, point.latitude, point.longitude, distance)
+            if (distance[0] < bestDistance) {
+                bestDistance = distance[0]
+                bestIndex = index
+            }
+        }
+        return bestIndex
+    }
+
+    private fun navigationBearing(location: Location, nearestIndex: Int): Float {
+        if (location.hasBearing() && (!location.hasSpeed() || location.speed > 1.2f)) return location.bearing
+        val next = routePoints.getOrNull((nearestIndex + 1).coerceAtMost(routePoints.lastIndex))
+            ?: routePoints.lastOrNull()
+            ?: return if (location.hasBearing()) location.bearing else 0f
+        val target = Location("route").apply {
+            latitude = next.latitude
+            longitude = next.longitude
+        }
+        return location.bearingTo(target).let { if (it < 0f) it + 360f else it }
     }
 
     private fun distanceToRouteMeters(location: Location): Float {
