@@ -160,15 +160,18 @@ class NavigationActivity : Activity() {
             setOnClickListener { finish() }
         })
         top.addView(titleRow)
-        guidanceText = label("", 25f, white, true).apply {
+        guidanceText = label("", 30f, white, true).apply {
             gravity = Gravity.CENTER
-            setPadding(16, 16, 16, 8)
+            setPadding(16, 12, 16, 4)
+            setShadowLayer(3f, 0f, 2f, Color.BLACK)
             setBackgroundColor(Color.TRANSPARENT)
         }
         top.addView(guidanceText, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 4 })
-        nextGuidanceText = label("", 17f, Color.rgb(205, 211, 220), true).apply {
+        nextGuidanceText = label("", 23f, white, true).apply {
             gravity = Gravity.CENTER
-            setPadding(12, 8, 12, 14)
+            setPadding(16, 8, 16, 16)
+            setLineSpacing(2f, 1.05f)
+            setShadowLayer(3f, 0f, 2f, Color.BLACK)
             visibility = View.GONE
         }
         top.addView(nextGuidanceText, LinearLayout.LayoutParams(-1, -2))
