@@ -69,7 +69,7 @@ class NavigationActivity : Activity() {
     private lateinit var progress: ProgressBar
     private lateinit var guidanceText: TextView
     private lateinit var nextGuidanceText: TextView
-    private lateinit var locationArrow: TextView
+    private lateinit var locationArrow: View
     private lateinit var tripSummaryText: TextView
     private lateinit var tripDetailsText: TextView
     private lateinit var currentSpeedText: TextView
@@ -258,18 +258,41 @@ class NavigationActivity : Activity() {
             scaleY = 0.82f
         }
         cameraControls.addView(Button(this).apply {
-            text = "◎"
-            contentDescription = "Moje poloha"
-            setOnClickListener { locateUser() }
+            text = "3D"
+            isAllCaps = false
+            setOnClickListener { setNavigationCamera(true) }
         })
         cameraControls.addView(Button(this).apply {
             text = "2D"
+            isAllCaps = false
             setOnClickListener { setNavigationCamera(false) }
         })
-        cameraControls.addView(Button(this).apply {
-            text = "3D"
-            setOnClickListener { setNavigationCamera(true) }
-        })
+        val recenterButton = object : View(this) {
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                style = Paint.Style.STROKE
+                strokeWidth = 3.5f
+            }
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                val cx = width / 2f
+                val cy = height / 2f
+                val radius = width * 0.22f
+                canvas.drawCircle(cx, cy, radius, paint)
+                canvas.drawCircle(cx, cy, radius * 0.28f, paint)
+                canvas.drawLine(cx, cy - radius - 7f, cx, cy - radius * 0.45f, paint)
+                canvas.drawLine(cx, cy + radius * 0.45f, cx, cy + radius + 7f, paint)
+                canvas.drawLine(cx - radius - 7f, cy, cx - radius * 0.45f, cy, paint)
+                canvas.drawLine(cx + radius * 0.45f, cy, cx + radius + 7f, cy, paint)
+            }
+        }.apply {
+            contentDescription = "Vycentrovat mapu na moji polohu"
+            isClickable = true
+            isFocusable = true
+            setPadding(12, 12, 12, 12)
+            setOnClickListener { recenterOnUser() }
+        }
+        cameraControls.addView(recenterButton, LinearLayout.LayoutParams(48, 48))
         root.addView(cameraControls, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
             setMargins(0, 0, 12, 0)
         })
@@ -635,6 +658,24 @@ class NavigationActivity : Activity() {
                 statusText.text = "Vozidlo se nepodařilo načíst: ${error.localizedMessage ?: "chyba"}"
                 previewButton.isEnabled = false
             }
+    }
+
+    private fun recenterOnUser() {
+        val location = currentLocation
+        if (location == null) {
+            locateUser()
+            return
+        }
+        if (!mapReady) return
+        mapView.getMapAsync { map ->
+            val camera = CameraPosition.Builder()
+                .target(LatLng(location.latitude, location.longitude))
+                .zoom(if (navigationStarted) 16.5 else 13.0)
+                .bearing(if (navigationStarted) navigationBearing(location, nearestRoutePointIndex(location)).toDouble() else map.cameraPosition.bearing)
+                .tilt(if (navigation3D) 50.0 else 0.0)
+                .build()
+            map.animateCamera(CameraUpdateFactory.newCameraPosition(camera), 650)
+        }
     }
 
     private fun locateUser() {
