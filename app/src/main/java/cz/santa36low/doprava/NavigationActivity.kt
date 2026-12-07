@@ -681,13 +681,11 @@ class NavigationActivity : Activity() {
                     MarkerOptions()
                         .position(position)
                         .icon(icon)
-                        .anchor(0.5f, 0.5f)
                         .title("Moje poloha")
                 )
             } else {
                 marker.position = position
             }
-            gpsMarker?.rotation = if (location.hasBearing()) location.bearing else 0f
         }
     }
 
