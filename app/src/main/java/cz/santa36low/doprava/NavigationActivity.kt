@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.content.Intent
 import android.location.Location
 import android.os.Bundle
@@ -653,39 +654,51 @@ class NavigationActivity : Activity() {
         if (!mapReady) return
         mapView.getMapAsync { map ->
             val position = LatLng(location.latitude, location.longitude)
-            val marker = gpsMarker
-            if (marker == null) {
-                val size = 96
-                val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bitmap)
-                val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.rgb(0, 174, 239)
-                    style = Paint.Style.FILL
-                }
-                val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.WHITE
-                    style = Paint.Style.STROKE
-                    strokeWidth = 7f
-                }
-                val path = Path().apply {
-                    moveTo(size * 0.5f, size * 0.06f)
-                    lineTo(size * 0.88f, size * 0.88f)
-                    lineTo(size * 0.5f, size * 0.70f)
-                    lineTo(size * 0.12f, size * 0.88f)
-                    close()
-                }
-                canvas.drawPath(path, fill)
-                canvas.drawPath(path, outline)
-                val icon = IconFactory.getInstance(this).fromBitmap(bitmap)
-                gpsMarker = map.addMarker(
-                    MarkerOptions()
-                        .position(position)
-                        .icon(icon)
-                        .title("Moje poloha")
-                )
-            } else {
-                marker.position = position
+            val size = 96
+            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(0, 174, 239)
+                style = Paint.Style.FILL
             }
+            val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                style = Paint.Style.STROKE
+                strokeWidth = 7f
+            }
+            val path = Path().apply {
+                moveTo(size * 0.5f, size * 0.06f)
+                lineTo(size * 0.88f, size * 0.88f)
+                lineTo(size * 0.5f, size * 0.70f)
+                lineTo(size * 0.12f, size * 0.88f)
+                close()
+            }
+            canvas.drawPath(path, fill)
+            canvas.drawPath(path, outline)
+
+            val heading = if (navigationStarted) {
+                navigationBearing(location, nearestRoutePointIndex(location))
+            } else if (location.hasBearing()) {
+                location.bearing
+            } else {
+                0f
+            }
+            // The marker bitmap stays screen-aligned, so compensate for the map's
+            // camera rotation to keep the triangle pointing in the real travel direction.
+            val screenRotation = (heading - map.cameraPosition.bearing.toFloat() + 360f) % 360f
+            val matrix = Matrix().apply { postRotate(screenRotation, size / 2f, size / 2f) }
+            val rotatedBitmap = Bitmap.createBitmap(bitmap, 0, 0, size, size, matrix, true)
+            val icon = IconFactory.getInstance(this).fromBitmap(rotatedBitmap)
+
+            gpsMarker?.let { map.removeMarker(it) }
+            gpsMarker = map.addMarker(
+                MarkerOptions()
+                    .position(position)
+                    .icon(icon)
+                    .title("Moje poloha")
+            )
+            if (rotatedBitmap !== bitmap) rotatedBitmap.recycle()
+            bitmap.recycle()
         }
     }
 
