@@ -7,6 +7,8 @@ import android.graphics.Color
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Bitmap
+import android.content.Intent
 import android.location.Location
 import android.os.Bundle
 import android.view.Gravity
@@ -28,6 +30,9 @@ import android.os.Looper
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import org.json.JSONArray
 import org.json.JSONObject
 import org.maplibre.android.MapLibre
@@ -99,6 +104,9 @@ class NavigationActivity : Activity() {
     private var currentManeuverIndex = 0
     private var locationCallback: LocationCallback? = null
     private var navigation3D = false
+    private var pendingOcrInput: EditText? = null
+    private val OCR_GALLERY_REQUEST = 7401
+    private val OCR_CAMERA_REQUEST = 7402
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -1071,6 +1079,32 @@ class NavigationActivity : Activity() {
             setOnClickListener { runSearch(input.text.toString().trim(), screen) }
         }
         screen.addView(searchButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 10 })
+        val imageActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        imageActions.addView(Button(this).apply {
+            text = "Vyfotit adresu"
+            isAllCaps = false
+            setOnClickListener {
+                pendingOcrInput = input
+                try {
+                    startActivityForResult(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE), OCR_CAMERA_REQUEST)
+                } catch (_: Exception) {
+                    Toast.makeText(this@NavigationActivity, "Fotoaparát není dostupný.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        imageActions.addView(Button(this).apply {
+            text = "Vybrat obrázek"
+            isAllCaps = false
+            setOnClickListener {
+                pendingOcrInput = input
+                val picker = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }
+                startActivityForResult(Intent.createChooser(picker, "Vybrat obrázek"), OCR_GALLERY_REQUEST)
+            }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        screen.addView(imageActions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 6 })
         val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(results) }
         screen.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = 12 })
@@ -1112,6 +1146,54 @@ class NavigationActivity : Activity() {
         searchScreen = screen
         results.tag = "search_results"
         actionRow.tag = "search_actions"
+    }
+
+    @Deprecated("Uses the legacy activity result API for camera and gallery intents")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val target = pendingOcrInput ?: return
+        when (requestCode) {
+            OCR_GALLERY_REQUEST -> {
+                val uri = data?.data ?: return
+                try {
+                    recognizeAddressImage(InputImage.fromFilePath(this, uri), target)
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Obrázek se nepodařilo načíst.", Toast.LENGTH_LONG).show()
+                }
+            }
+            OCR_CAMERA_REQUEST -> {
+                val bitmap = data?.extras?.get("data") as? Bitmap
+                if (bitmap == null) {
+                    Toast.makeText(this, "Fotoaparát nevrátil obrázek.", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                recognizeAddressImage(InputImage.fromBitmap(bitmap, 0), target)
+            }
+        }
+    }
+
+    private fun recognizeAddressImage(image: InputImage, target: EditText) {
+        Toast.makeText(this, "Rozpoznávám text z obrázku…", Toast.LENGTH_SHORT).show()
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        recognizer.process(image)
+            .addOnSuccessListener { result ->
+                recognizer.close()
+                val lines = result.textBlocks.flatMap { block -> block.lines }.map { it.text.trim() }.filter { it.isNotBlank() }
+                if (lines.isEmpty()) {
+                    Toast.makeText(this, "Na obrázku se nepodařilo rozpoznat žádný text.", Toast.LENGTH_LONG).show()
+                    return@addOnSuccessListener
+                }
+                val addressLine = lines.firstOrNull { it.contains(Regex("\\d")) } ?: lines.first()
+                target.setText(addressLine)
+                target.setSelection(target.text.length)
+                target.requestFocus()
+                Toast.makeText(this, "Text rozpoznán. Zkontroluj adresu a klepni na Hledat.", Toast.LENGTH_LONG).show()
+            }
+            .addOnFailureListener {
+                recognizer.close()
+                Toast.makeText(this, "Rozpoznání obrázku se nezdařilo.", Toast.LENGTH_LONG).show()
+            }
     }
 
     private fun closeDestinationSearch() {
