@@ -196,7 +196,7 @@ class NavigationActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        guidanceRow.addView(maneuverIcon, LinearLayout.LayoutParams(72, -1))
+        guidanceRow.addView(maneuverIcon, LinearLayout.LayoutParams((72 * resources.displayMetrics.density).toInt(), -2))
         val guidanceColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
