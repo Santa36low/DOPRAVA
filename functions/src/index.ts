@@ -117,3 +117,37 @@ export const setCompanyUserDisabled = onCall({ region: "europe-west1" }, async r
   }, { merge: true });
   return { uid, disabled };
 });
+
+
+export const listCompanyUsers = onCall({ region: "europe-west1" }, async request => {
+  requireAdmin(request);
+  const users: Array<{
+    uid: string;
+    email: string | null;
+    displayName: string | null;
+    role: AppRole;
+    disabled: boolean;
+    creationTime: string;
+  }> = [];
+  let pageToken: string | undefined;
+  do {
+    const page = await auth.listUsers(1000, pageToken);
+    for (const user of page.users) {
+      const rawRole = user.customClaims?.role;
+      const role: AppRole = typeof rawRole === "string" && allowedRoles.includes(rawRole as AppRole)
+        ? rawRole as AppRole
+        : "driver";
+      users.push({
+        uid: user.uid,
+        email: user.email ?? null,
+        displayName: user.displayName ?? null,
+        role,
+        disabled: user.disabled,
+        creationTime: user.metadata.creationTime
+      });
+    }
+    pageToken = page.pageToken;
+  } while (pageToken);
+  users.sort((a, b) => (a.displayName ?? a.email ?? "").localeCompare(b.displayName ?? b.email ?? "", "cs"));
+  return { users };
+});
