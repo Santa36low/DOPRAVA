@@ -39,6 +39,7 @@ import org.json.JSONObject
 import org.maplibre.android.MapLibre
 import org.maplibre.android.annotations.MarkerOptions
 import org.maplibre.android.annotations.Marker
+import org.maplibre.android.annotations.Polyline
 import org.maplibre.android.annotations.PolylineOptions
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.camera.CameraPosition
@@ -80,6 +81,7 @@ class NavigationActivity : Activity() {
     private lateinit var maneuverIcon: TextView
     private lateinit var locationArrow: View
     private var gpsMarker: Marker? = null
+    private var routePolyline: Polyline? = null
     private lateinit var tripSummaryText: TextView
     private lateinit var tripDetailsText: TextView
     private lateinit var currentSpeedText: TextView
@@ -120,7 +122,7 @@ class NavigationActivity : Activity() {
         mapView.onCreate(savedInstanceState)
         mapView.getMapAsync { map ->
             // Vector map podklad je ostrejsi pri priblizovani a nezavisi na Mapbox raster tiles.
-            map.setStyle("https://tiles.openfreemap.org/styles/dark") {
+            map.setStyle("https://tiles.openfreemap.org/styles/bright") {
                 mapReady = true
                 map.uiSettings.isLogoEnabled = true
                 map.uiSettings.isCompassEnabled = true
@@ -879,6 +881,7 @@ class NavigationActivity : Activity() {
                 updateSpeedDisplay(location)
                 if (!navigationStarted || routePoints.isEmpty()) return
                 updateGuidance(location)
+                if (mapReady) updateNavigationRouteLine(location)
                 val distanceToRoute = distanceToRouteMeters(location)
                 val now = System.currentTimeMillis()
                 if (distanceToRoute > 100f && !isRecalculating && now - lastRerouteAt > 15000L) {
@@ -1478,13 +1481,49 @@ class NavigationActivity : Activity() {
     private fun drawRoute() {
         if (!mapReady || routePoints.isEmpty()) return
         mapView.getMapAsync { map ->
-            map.clear()
-            map.addPolyline(PolylineOptions().addAll(routePoints).color(Color.rgb(20, 105, 180)).width(7f))
-            if (!navigationStarted) map.addMarker(MarkerOptions().position(routePoints.first()).title("Start"))
-            if (!navigationStarted) map.addMarker(MarkerOptions().position(routePoints.last()).title("Cíl"))
-            val bounds = LatLngBounds.Builder()
-            routePoints.forEach { bounds.include(it) }
-            map.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds.build(), 70))
+            routePolyline?.let { map.removePolyline(it) }
+            val visiblePoints = if (navigationStarted && currentLocation != null) {
+                remainingRoutePoints(currentLocation!!)
+            } else routePoints
+            if (visiblePoints.size >= 2) {
+                routePolyline = map.addPolyline(
+                    PolylineOptions().addAll(visiblePoints)
+                        .color(Color.rgb(25, 105, 235)).width(8f)
+                )
+            }
+            if (!navigationStarted) {
+                map.addMarker(MarkerOptions().position(routePoints.first()).title("Start"))
+                map.addMarker(MarkerOptions().position(routePoints.last()).title("Cíl"))
+                val bounds = LatLngBounds.Builder()
+                routePoints.forEach { bounds.include(it) }
+                map.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds.build(), 70))
+            }
+        }
+    }
+
+    private fun remainingRoutePoints(location: Location): List<LatLng> {
+        if (routePoints.size < 2) return routePoints
+        val nearestIndex = nearestRoutePointIndex(location)
+        val remaining = mutableListOf(LatLng(location.latitude, location.longitude))
+        val nextIndex = (nearestIndex + 1).coerceAtMost(routePoints.lastIndex)
+        for (index in nextIndex..routePoints.lastIndex) {
+            val point = routePoints[index]
+            val last = remaining.last()
+            if (last.latitude != point.latitude || last.longitude != point.longitude) remaining.add(point)
+        }
+        return remaining
+    }
+
+    private fun updateNavigationRouteLine(location: Location) {
+        if (!mapReady || !navigationStarted || routePoints.size < 2) return
+        val visiblePoints = remainingRoutePoints(location)
+        if (visiblePoints.size < 2) return
+        mapView.getMapAsync { map ->
+            routePolyline?.let { map.removePolyline(it) }
+            routePolyline = map.addPolyline(
+                PolylineOptions().addAll(visiblePoints)
+                    .color(Color.rgb(25, 105, 235)).width(8f)
+            )
         }
     }
 
