@@ -46,40 +46,6 @@ async function preventRemovingLastAdmin(targetUid: string, nextRole: AppRole, di
   }
 }
 
-export const createCompanyUser = onCall({ region: "europe-west1" }, async request => {
-  requireAdmin(request);
-  const email = String(request.data?.email ?? "").trim().toLowerCase();
-  const displayName = String(request.data?.displayName ?? "").trim();
-  const role = parseRole(request.data?.role);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || displayName.length < 2 || displayName.length > 100) {
-    throw new HttpsError("invalid-argument", "Zkontrolujte jméno a e-mail uživatele.");
-  }
-
-  let user: UserRecord;
-  try {
-    user = await auth.createUser({ email, displayName, emailVerified: false, disabled: false });
-  } catch (error) {
-    throw new HttpsError("already-exists", "Účet s tímto e-mailem již existuje.");
-  }
-
-  try {
-    await auth.setCustomUserClaims(user.uid, { role });
-    await firestore.collection("users").doc(user.uid).set({
-      displayName,
-      email,
-      role,
-      disabled: false,
-      createdAt: FieldValue.serverTimestamp(),
-      createdBy: request.auth!.uid
-    });
-    const passwordResetLink = await auth.generatePasswordResetLink(email);
-    return { uid: user.uid, email, displayName, role, passwordResetLink };
-  } catch (error) {
-    await auth.deleteUser(user.uid).catch(() => undefined);
-    throw new HttpsError("internal", "Účet se nepodařilo bezpečně dokončit. Zkuste to znovu.");
-  }
-});
-
 export const setCompanyUserRole = onCall({ region: "europe-west1" }, async request => {
   const adminUid = requireAdmin(request);
   const uid = String(request.data?.uid ?? "").trim();
