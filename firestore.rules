@@ -1,8 +1,44 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /users/{userId}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+    // Role jsou důvěryhodné pouze jako Firebase Auth custom claims.
+    // Nikdy je nepřebírej z dokumentu, který si může uživatel sám upravit.
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn() && request.auth.token.role == 'admin';
+    }
+
+    function isManagement() {
+      return signedIn() && request.auth.token.role == 'management';
+    }
+
+    function canReadCompanyData() {
+      return isAdmin() || isManagement();
+    }
+
+    // Profil účtu. Uživatel může upravovat vlastní profil, ale nesmí
+    // měnit autoritativní údaje o roli nebo oprávněních.
+    match /users/{userId} {
+      allow read: if signedIn() && (request.auth.uid == userId || canReadCompanyData());
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && !request.resource.data.keys().hasAny(['role', 'roles', 'permissions', 'admin']);
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        && !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['role', 'roles', 'permissions', 'admin']);
+      allow delete: if isAdmin();
+
+      // Řidič: vlastní data. Vedení: čtení všech řidičů. Admin: plný přístup.
+      match /{document=**} {
+        allow read: if signedIn()
+          && (request.auth.uid == userId || canReadCompanyData());
+        allow create, update, delete: if signedIn()
+          && (request.auth.uid == userId || isAdmin());
+      }
     }
   }
 }
