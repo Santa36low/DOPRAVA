@@ -109,6 +109,7 @@ export const setCompanyUserDisabled = onCall({ region: "europe-west1" }, async r
   }
   if (disabled) await preventRemovingLastAdmin(uid, "driver", true);
   await auth.updateUser(uid, { disabled });
+  if (disabled) await auth.revokeRefreshTokens(uid);
   await firestore.collection("users").doc(uid).set({
     disabled,
     disabledUpdatedAt: FieldValue.serverTimestamp(),
