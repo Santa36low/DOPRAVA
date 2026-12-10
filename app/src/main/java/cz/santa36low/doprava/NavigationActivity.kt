@@ -119,6 +119,7 @@ class NavigationActivity : Activity() {
         super.onCreate(savedInstanceState)
         MapLibre.getInstance(this)
         buildLayout()
+        restoreSavedNavigation()
         mapView.onCreate(savedInstanceState)
         mapView.getMapAsync { map ->
             // Vector map podklad je ostrejsi pri priblizovani a nezavisi na Mapbox raster tiles.
@@ -128,9 +129,12 @@ class NavigationActivity : Activity() {
                 map.uiSettings.isCompassEnabled = true
                 drawRoute()
                 currentLocation?.let {
-                    map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.latitude, it.longitude), 13.0))
+                    map.animateCamera(CameraUpdateFactory.newLatLngZoom(
+                        LatLng(it.latitude, it.longitude), if (navigationStarted) 16.5 else 13.0
+                    ))
                     updateGpsMarker(it)
                 }
+                if (navigationStarted && routePoints.size >= 2) startNavigationMode()
             }
         }
         loadSelectedVehicle()
@@ -810,6 +814,7 @@ class NavigationActivity : Activity() {
                     currentManeuverIndex = 0
                     if (!forceCurrentStart) navigationStarted = false
                     isRecalculating = false
+                    persistSavedNavigation()
                     statusText.text = if (forceCurrentStart && navigationStarted) "Trasa byla automaticky přepočítána." else routeSummary + " • Zkontroluj trasu a stiskni Navigovat."
                     previewButton.isEnabled = true
                     navigateButton.isEnabled = true
@@ -835,6 +840,7 @@ class NavigationActivity : Activity() {
     private fun startNavigationMode() {
         if (routePoints.isEmpty()) return
         navigationStarted = true
+        persistSavedNavigation()
         navigateButton.visibility = View.GONE
         navigationSearchViews.forEach { it.visibility = View.GONE }
         navigationStatus.visibility = View.GONE
@@ -852,6 +858,7 @@ class NavigationActivity : Activity() {
         navigateButton.setOnClickListener {
             stopNavigationUpdates()
             navigationStarted = false
+            clearSavedNavigation()
             navigateButton.visibility = View.VISIBLE
             navigationSearchViews.forEach { it.visibility = View.GONE }
             navigationStatus.visibility = View.GONE
@@ -884,6 +891,7 @@ class NavigationActivity : Activity() {
             override fun onLocationResult(result: LocationResult) {
                 val location = result.lastLocation ?: return
                 currentLocation = location
+                if (navigationStarted) persistSavedNavigation()
                 if (mapReady) updateGpsMarker(location)
                 updateSpeedDisplay(location)
                 if (!navigationStarted || routePoints.isEmpty()) return
@@ -1534,11 +1542,89 @@ class NavigationActivity : Activity() {
         }
     }
 
+    private fun navigationStatePreferences() = getSharedPreferences("active_navigation", MODE_PRIVATE)
+
+    private fun persistSavedNavigation() {
+        if (!navigationStarted || routePoints.size < 2) return
+        val points = JSONArray()
+        routePoints.forEach { point ->
+            points.put(JSONArray().put(point.latitude).put(point.longitude))
+        }
+        val steps = JSONArray()
+        maneuvers.forEach { maneuver ->
+            steps.put(JSONObject()
+                .put("instruction", maneuver.instruction)
+                .put("endPointIndex", maneuver.endPointIndex))
+        }
+        navigationStatePreferences().edit()
+            .putBoolean("active", true)
+            .putString("route_points", points.toString())
+            .putString("maneuvers", steps.toString())
+            .putString("route_summary", routeSummary)
+            .putString("destination", destinationInput.text.toString())
+            .putFloat("route_distance_km", routeDistanceKm.toFloat())
+            .putInt("route_duration_minutes", routeDurationMinutes)
+            .putInt("maneuver_index", currentManeuverIndex)
+            .putBoolean("navigation_3d", navigation3D)
+            .apply()
+    }
+
+    private fun restoreSavedNavigation() {
+        val prefs = navigationStatePreferences()
+        if (!prefs.getBoolean("active", false)) return
+        try {
+            val pointsJson = JSONArray(prefs.getString("route_points", "[]"))
+            val restoredPoints = ArrayList<LatLng>()
+            for (i in 0 until pointsJson.length()) {
+                val pair = pointsJson.getJSONArray(i)
+                restoredPoints.add(LatLng(pair.getDouble(0), pair.getDouble(1)))
+            }
+            if (restoredPoints.size < 2) {
+                clearSavedNavigation()
+                return
+            }
+            val stepsJson = JSONArray(prefs.getString("maneuvers", "[]"))
+            val restoredManeuvers = ArrayList<NavManeuver>()
+            for (i in 0 until stepsJson.length()) {
+                val step = stepsJson.getJSONObject(i)
+                restoredManeuvers.add(NavManeuver(
+                    step.optString("instruction"),
+                    step.optInt("endPointIndex")
+                ))
+            }
+            routePoints = restoredPoints
+            maneuvers = restoredManeuvers
+            routeSummary = prefs.getString("route_summary", "Obnovená naplánovaná trasa").orEmpty()
+            routeDistanceKm = prefs.getFloat("route_distance_km", 0f).toDouble()
+            routeDurationMinutes = prefs.getInt("route_duration_minutes", 0)
+            currentManeuverIndex = prefs.getInt("maneuver_index", 0)
+            navigation3D = prefs.getBoolean("navigation_3d", false)
+            navigationStarted = true
+            destinationInput.setText(prefs.getString("destination", ""))
+            updateTripSummary()
+            statusText.text = "Obnovuji aktivní navigaci…"
+        } catch (_: Exception) {
+            clearSavedNavigation()
+            navigationStarted = false
+            routePoints = emptyList()
+            maneuvers = emptyList()
+        }
+    }
+
+    private fun clearSavedNavigation() {
+        navigationStatePreferences().edit().clear().apply()
+    }
+
+    override fun onBackPressed() {
+        persistSavedNavigation()
+        super.onBackPressed()
+    }
+
     override fun onStart() { super.onStart(); if (::mapView.isInitialized) mapView.onStart() }
     override fun onResume() { super.onResume(); if (::mapView.isInitialized) mapView.onResume() }
     override fun onPause() { if (::mapView.isInitialized) mapView.onPause(); super.onPause() }
     override fun onStop() { if (::mapView.isInitialized) mapView.onStop(); super.onStop() }
     override fun onLowMemory() { super.onLowMemory(); if (::mapView.isInitialized) mapView.onLowMemory() }
     override fun onSaveInstanceState(outState: Bundle) { if (::mapView.isInitialized) mapView.onSaveInstanceState(outState); super.onSaveInstanceState(outState) }
-    override fun onDestroy() { stopNavigationUpdates(); if (::mapView.isInitialized) mapView.onDestroy(); super.onDestroy() }
+    override fun onDestroy() { persistSavedNavigation(); stopNavigationUpdates(); if (::mapView.isInitialized) mapView.onDestroy(); super.onDestroy() }
 }
