@@ -287,26 +287,27 @@ class NavigationActivity : Activity() {
         val cameraControls = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(2, 2, 2, 2)
+            setPadding(8, 8, 8, 8)
             setBackgroundColor(Color.rgb(19, 30, 47))
-            scaleX = 0.82f
-            scaleY = 0.82f
         }
         fun cameraModeButton(caption: String, onTap: () -> Unit) = Button(this).apply {
             text = caption
-            textSize = 14f
+            textSize = 17f
             isAllCaps = false
             setTextColor(Color.WHITE)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setBackgroundColor(Color.rgb(35, 126, 238))
-            minWidth = 58
-            minHeight = 46
-            setPadding(8, 4, 8, 4)
+            minWidth = (76 * resources.displayMetrics.density).toInt()
+            minHeight = (64 * resources.displayMetrics.density).toInt()
+            setPadding(12, 10, 12, 10)
             contentDescription = if (caption == "3D") "Přepnout na 3D mapu" else "Přepnout na 2D mapu"
             setOnClickListener { onTap() }
         }
-        cameraControls.addView(cameraModeButton("3D") { setNavigationCamera(true) })
-        cameraControls.addView(cameraModeButton("2D") { setNavigationCamera(false) })
+        val controlGap = (10 * resources.displayMetrics.density).toInt()
+        cameraControls.addView(cameraModeButton("3D") { setNavigationCamera(true) },
+            LinearLayout.LayoutParams((76 * resources.displayMetrics.density).toInt(), (64 * resources.displayMetrics.density).toInt()).apply { bottomMargin = controlGap })
+        cameraControls.addView(cameraModeButton("2D") { setNavigationCamera(false) },
+            LinearLayout.LayoutParams((76 * resources.displayMetrics.density).toInt(), (64 * resources.displayMetrics.density).toInt()).apply { bottomMargin = controlGap })
         val recenterButton = object : View(this) {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
@@ -332,7 +333,10 @@ class NavigationActivity : Activity() {
             setPadding(12, 12, 12, 12)
             setOnClickListener { recenterOnUser() }
         }
-        cameraControls.addView(recenterButton, LinearLayout.LayoutParams(48, 48))
+        cameraControls.addView(recenterButton, LinearLayout.LayoutParams(
+            (64 * resources.displayMetrics.density).toInt(),
+            (64 * resources.displayMetrics.density).toInt()
+        ))
         root.addView(cameraControls, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL).apply {
             setMargins(12, 0, 0, 0)
         })
@@ -351,16 +355,16 @@ class NavigationActivity : Activity() {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.rgb(45, 55, 68)
                 style = Paint.Style.STROKE
-                strokeWidth = 7f
+                strokeWidth = 9f
                 strokeCap = Paint.Cap.ROUND
             }
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
                 val cx = width * 0.40f
                 val cy = height * 0.40f
-                canvas.drawCircle(cx, cy, width * 0.27f, paint)
-                canvas.drawLine(cx + width * 0.19f, cy + width * 0.19f,
-                    cx + width * 0.43f, cy + width * 0.43f, paint)
+                canvas.drawCircle(cx, cy, width * 0.29f, paint)
+                canvas.drawLine(cx + width * 0.21f, cy + width * 0.21f,
+                    cx + width * 0.48f, cy + width * 0.48f, paint)
             }
         }.apply {
             contentDescription = "Vyhledat místo"
@@ -369,7 +373,10 @@ class NavigationActivity : Activity() {
             setBackgroundColor(Color.rgb(242, 244, 247))
             setOnClickListener { showDestinationSearch() }
         }
-        bottom.addView(searchButton, LinearLayout.LayoutParams(76, 76))
+        bottom.addView(searchButton, LinearLayout.LayoutParams(
+            (92 * resources.displayMetrics.density).toInt(),
+            (92 * resources.displayMetrics.density).toInt()
+        ))
         val summaryColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
