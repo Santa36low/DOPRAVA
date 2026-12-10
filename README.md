@@ -22,13 +22,17 @@ Aplikace používá jednu firemní databázi. Role jsou uloženy jako Firebase A
 
 Role se nesmí nastavovat z Android klienta ani z běžného dokumentu Firestore. Nastavují je pouze důvěryhodné Cloud Functions / Admin SDK.
 
+### Registrace a správa rolí
+
+Uživatelé se registrují přímo v Android aplikaci stávajícím formulářem (e-mail + vlastní heslo). Registrace sama nevytváří administrátorská oprávnění; nový účet má výchozí přístup řidiče. Admin v aplikaci pouze přiřazuje role již registrovaným účtům. Aplikace neposílá odkazy pro nastavení hesla a admin žádná hesla nezadává ani nezná.
+
 ### Nasazení backendu
 
 1. Nainstaluj Firebase CLI a přihlas se účtem s oprávněními k projektu `doprava-37667`.
 2. V kořeni repozitáře spusť `firebase use doprava-37667` (pokud projekt není nastaven jako výchozí).
 3. V adresáři `functions` spusť `npm install` a `npm run build`.
 4. Vrať se do kořene a spusť `firebase deploy --only functions,firestore:rules`.
-5. Ověř v Firebase Console, že byly nasazeny tři callable funkce: `createCompanyUser`, `setCompanyUserRole`, `setCompanyUserDisabled`.
+5. Ověř v Firebase Console, že byly nasazeny callable funkce: `listCompanyUsers`, `setCompanyUserRole`, `setCompanyUserDisabled`.
 
 ### Nastavení prvního admina
 
@@ -45,4 +49,4 @@ Role se nesmí nastavovat z Android klienta ani z běžného dokumentu Firestore
 - Vypnutí účtu revokuje obnovovací tokeny Firebase Authentication.
 - První admin musí být nastaven důvěryhodným provozovatelem Firebase projektu.
 - Nasazení pravidel a funkcí je samostatný krok; samotný commit v GitHubu nic nenasazuje do Firebase.
-- Správa účtů v Android UI a přehled firemních dat budou následovat v další části.
+- Správa rolí v Android UI a přehled firemních dat jsou samostatné klientské části a musí být ověřeny po nasazení backendu.
