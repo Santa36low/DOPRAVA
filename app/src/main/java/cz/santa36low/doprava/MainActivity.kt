@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
         var cloudBusy by remember { mutableStateOf(false) }
         val firebaseAuth = remember { FirebaseAuth.getInstance() }
         var currentUser by remember { mutableStateOf(firebaseAuth.currentUser) }
+        var currentRole by remember { mutableStateOf("driver") }
         var accountVehiclePlates by remember { mutableStateOf("") }
         var authDialogVisible by remember { mutableStateOf(false) }
         var authRegisterMode by remember { mutableStateOf(false) }
@@ -207,6 +208,13 @@ class MainActivity : ComponentActivity() {
             val listener = FirebaseAuth.AuthStateListener { auth -> currentUser = auth.currentUser }
             firebaseAuth.addAuthStateListener(listener)
             onDispose { firebaseAuth.removeAuthStateListener(listener) }
+        }
+
+        LaunchedEffect(currentUser?.uid) {
+            currentRole = "driver"
+            currentUser?.getIdToken(true)?.addOnSuccessListener { token ->
+                currentRole = token.claims["role"] as? String ?: "driver"
+            }
         }
 
         // Po přihlášení nejprve stáhni historii z cloudu a bezpečně ji slouč,
@@ -961,6 +969,8 @@ class MainActivity : ComponentActivity() {
                                 colors = ButtonDefaults.buttonColors(containerColor = blue)
                             ) { Text("Otevřít navigaci") }
                         }
+                    } else if (page == 7 && currentRole == "admin") {
+                        AdminUsersScreen(navy = navy, blue = blue)
                     } else if (page == 4) {
                         VehicleManagerScreen(userId = currentUser?.uid, navy = navy, blue = blue)
                     } else if (page == 6) {
@@ -1491,6 +1501,19 @@ class MainActivity : ComponentActivity() {
                     }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(Icons.Filled.Logout, contentDescription = null, tint = Color.White)
                         Text("Odhlásit", color = Color.White)
+                    }
+                }
+                if (currentRole == "admin") {
+                    Row(
+                        Modifier.fillMaxWidth().clickable {
+                            page = 7
+                            drawerScope.launch { drawerState.close() }
+                        }.padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Filled.Person, contentDescription = null, tint = Color.White)
+                        Text("Správa uživatelů", color = Color.White)
                     }
                 }
                 Row(
